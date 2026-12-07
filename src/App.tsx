@@ -1,0 +1,639 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BracketView } from './components/BracketView';
+import { Header } from './components/Header';
+import { ScheduleView } from './components/ScheduleView';
+import { ScoreDialog } from './components/ScoreDialog';
+import { StandingsView } from './components/StandingsView';
+import { TeamsView } from './components/TeamsView';
+import type {
+  BracketSlotKey,
+  GroupLetter,
+  PairScore,
+  QFSlotKey,
+  QuarterFinalDraw,
+  ScheduleSettings,
+  SemiFinalDraw,
+  SlotKey,
+  TabId,
+  TournamentState,
+} from './types/tournament';
+import {
+  MIN_TEAMS,
+  QF_SLOTS,
+  SLOTS,
+  TABS,
+  THEME_KEY,
+  computeTournament,
+  createEmptyQfDraw,
+  dealGroups,
+  formatTime,
+  generateSampleSets,
+  getQfSlotValue,
+  getSlotValue,
+  loadState,
+  moveOrSwapGroupTeam,
+  nextTeamId,
+  removeTeamFromGroups,
+  saveState,
+  setQfSlotValue,
+  setSlotValue,
+  shuffle,
+  shuffleQuarterFinalsDraw,
+  shuffleSemiFinalsDraw,
+  smallestGroup,
+} from './utils/tournament';
+
+type ArmedKey = 'reset' | 'deal' | 'rand' | null;
+
+function getTabFromHash(): TabId {
+  const hash = window.location.hash.replace('#', '') as TabId;
+  return TABS.includes(hash) ? hash : 'schedule';
+}
+
+function getInitialDark(): boolean {
+  try {
+    const stored = localStorage.getItem(THEME_KEY);
+    if (stored === 'dark') return true;
+    if (stored === 'light') return false;
+  } catch {
+    // Ignore storage access errors
+  }
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
+}
+
+const TAB_LABELS: { id: TabId; label: string }[] = [
+  { id: 'schedule', label: 'Schedule' },
+  { id: 'standings', label: 'Standings' },
+  { id: 'bracket', label: 'Bracket' },
+  { id: 'teams', label: 'Teams' },
+];
+
+export default function App() {
+  const [state, setState] = useState<TournamentState>(() => loadState());
+  const [tab, setTab] = useState<TabId>(() => getTabFromHash());
+  const [isDark, setIsDark] = useState<boolean>(() => getInitialDark());
+  const [armed, setArmed] = useState<ArmedKey>(null);
+  const [selectedSlot, setSelectedSlot] = useState<{ team: string; from: BracketSlotKey } | null>(
+    null
+  );
+  const [dialogMatchId, setDialogMatchId] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const toastTimerRef = useRef<number | null>(null);
+  const armedTimerRef = useRef<number | null>(null);
+
+  const computed = useMemo(() => computeTournament(state), [state]);
+
+  // Persist tournament state and keep syncedQfDraw/syncedDraw in state when teams auto-advance
+  useEffect(() => {
+    if (computed.drawChanged) {
+      setState((prev) => ({
+        ...prev,
+        qfDraw: computed.syncedQfDraw,
+        draw: computed.syncedDraw,
+      }));
+      return;
+    }
+    saveState(state);
+  }, [state, computed.drawChanged, computed.syncedQfDraw, computed.syncedDraw]);
+
+  // Keep document title synchronized with tournament name
+  useEffect(() => {
+    document.title = state.name.trim() || 'Baseline Open';
+  }, [state.name]);
+
+  // Apply light/dark root class
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+  }, [isDark]);
+
+  // Sync active tab with URL hash
+  useEffect(() => {
+    const onHashChange = () => {
+      setTab(getTabFromHash());
+      setSelectedSlot(null);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // Cleanup timers on unmount
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      if (armedTimerRef.current) window.clearTimeout(armedTimerRef.current);
+    };
+  }, []);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMsg(null);
+    }, 2600);
+  }, []);
+
+  const askConfirm = useCallback(
+    (key: Exclude<ArmedKey, null>, needsConfirm: boolean, action: () => void) => {
+      if (!needsConfirm) {
+        setArmed(null);
+        action();
+        return;
+      }
+      if (armed === key) {
+        if (armedTimerRef.current) window.clearTimeout(armedTimerRef.current);
+        setArmed(null);
+        action();
+        return;
+      }
+      setArmed(key);
+      if (armedTimerRef.current) window.clearTimeout(armedTimerRef.current);
+      armedTimerRef.current = window.setTimeout(() => {
+        setArmed((cur) => (cur === key ? null : cur));
+      }, 4000);
+    },
+    [armed]
+  );
+
+  const hasScores = Object.keys(state.results).length > 0;
+
+  const handleToggleTheme = () => {
+    setIsDark((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(THEME_KEY, next ? 'dark' : 'light');
+      } catch {
+        // Ignore storage write errors
+      }
+      return next;
+    });
+  };
+
+  const handleSelectTab = (nextTab: TabId) => {
+    window.location.hash = nextTab;
+    setTab(nextTab);
+    setSelectedSlot(null);
+  };
+
+  const handleNameChange = (name: string) => {
+    setState((prev) => ({ ...prev, name }));
+  };
+
+  const handleUpdateSettings = (patch: Partial<ScheduleSettings>) => {
+    setState((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, ...patch },
+    }));
+  };
+
+  const handleRenameTeam = (id: string, name: string) => {
+    setState((prev) => ({
+      ...prev,
+      teams: prev.teams.map((t) => (t.id === id ? { ...t, name } : t)),
+    }));
+  };
+
+  const handleAddTeam = (rawName: string) => {
+    const id = nextTeamId(state.teams);
+    const name = rawName.trim() || `Team ${state.teams.length + 1}`;
+    const targetGroup = smallestGroup(state.groups);
+
+    setState((prev) => ({
+      ...prev,
+      teams: [...prev.teams, { id, name }],
+      groups: {
+        ...prev.groups,
+        [targetGroup]: [...prev.groups[targetGroup], id],
+      },
+    }));
+    showToast(`Added ${name} to Group ${targetGroup}.`);
+  };
+
+  const handleRemoveTeam = (id: string) => {
+    if (state.teams.length <= MIN_TEAMS) return;
+    const removedName = computed.teamMap[id] || 'Team';
+
+    setState((prev) => {
+      const nextTeams = prev.teams.filter((t) => t.id !== id);
+      const nextGroups = removeTeamFromGroups(prev.groups, id);
+      const nextResults: typeof prev.results = {};
+      Object.entries(prev.results).forEach(([matchId, res]) => {
+        if (res.a !== id && res.b !== id) {
+          nextResults[matchId] = res;
+        }
+      });
+      const nextQfDraw: QuarterFinalDraw = {
+        QF1: [
+          prev.qfDraw.QF1[0] === id ? null : prev.qfDraw.QF1[0],
+          prev.qfDraw.QF1[1] === id ? null : prev.qfDraw.QF1[1],
+        ],
+        QF2: [
+          prev.qfDraw.QF2[0] === id ? null : prev.qfDraw.QF2[0],
+          prev.qfDraw.QF2[1] === id ? null : prev.qfDraw.QF2[1],
+        ],
+        QF3: [
+          prev.qfDraw.QF3[0] === id ? null : prev.qfDraw.QF3[0],
+          prev.qfDraw.QF3[1] === id ? null : prev.qfDraw.QF3[1],
+        ],
+        QF4: [
+          prev.qfDraw.QF4[0] === id ? null : prev.qfDraw.QF4[0],
+          prev.qfDraw.QF4[1] === id ? null : prev.qfDraw.QF4[1],
+        ],
+      };
+      const nextDraw: SemiFinalDraw = {
+        SF1: [
+          prev.draw.SF1[0] === id ? null : prev.draw.SF1[0],
+          prev.draw.SF1[1] === id ? null : prev.draw.SF1[1],
+        ],
+        SF2: [
+          prev.draw.SF2[0] === id ? null : prev.draw.SF2[0],
+          prev.draw.SF2[1] === id ? null : prev.draw.SF2[1],
+        ],
+      };
+
+      return {
+        ...prev,
+        teams: nextTeams,
+        groups: nextGroups,
+        results: nextResults,
+        qfDraw: nextQfDraw,
+        draw: nextDraw,
+      };
+    });
+    setSelectedSlot((cur) => (cur?.team === id ? null : cur));
+    showToast(`Removed ${removedName}.`);
+  };
+
+  const handleMoveGroupTeam = (
+    teamId: string,
+    targetGroup: GroupLetter,
+    targetTeamId?: string
+  ) => {
+    const res = moveOrSwapGroupTeam(state.groups, teamId, targetGroup, targetTeamId);
+    if (!res.ok) {
+      if (res.reason) showToast(res.reason);
+      return;
+    }
+
+    setState((prev) => ({
+      ...prev,
+      groups: res.groups,
+    }));
+
+    const teamName = computed.teamMap[teamId] || 'Team';
+    if (res.action === 'swapped' && targetTeamId) {
+      const otherName = computed.teamMap[targetTeamId] || 'Team';
+      showToast(`Swapped ${teamName} and ${otherName}.`);
+    } else if (res.action === 'moved') {
+      showToast(`Moved ${teamName} to Group ${targetGroup}.`);
+    }
+  };
+
+  const handleResetScores = () => {
+    askConfirm('reset', hasScores, () => {
+      setState((prev) => ({
+        ...prev,
+        results: {},
+        qfDraw: createEmptyQfDraw(),
+        draw: { SF1: [null, null], SF2: [null, null] },
+      }));
+      setSelectedSlot(null);
+      showToast('Scores cleared.');
+    });
+  };
+
+  const handleDealGroups = () => {
+    askConfirm('deal', hasScores, () => {
+      setState((prev) => ({
+        ...prev,
+        groups: dealGroups(prev.teams.map((t) => t.id)),
+        results: {},
+        qfDraw: createEmptyQfDraw(),
+        draw: { SF1: [null, null], SF2: [null, null] },
+      }));
+      setSelectedSlot(null);
+      showToast('Groups dealt by seed.');
+    });
+  };
+
+  const handleRandomGroups = () => {
+    askConfirm('rand', hasScores, () => {
+      setState((prev) => ({
+        ...prev,
+        groups: dealGroups(shuffle(prev.teams.map((t) => t.id))),
+        results: {},
+        qfDraw: createEmptyQfDraw(),
+        draw: { SF1: [null, null], SF2: [null, null] },
+      }));
+      setSelectedSlot(null);
+      showToast('Groups drawn at random.');
+    });
+  };
+
+  const handleFillStage = () => {
+    if (computed.stage === 'done') {
+      showToast('Every match has been played.');
+      return;
+    }
+
+    let workingDraw: SemiFinalDraw = computed.syncedDraw;
+    let workingInfo = computed.info;
+
+    if (
+      computed.stage === 'SF' &&
+      !(workingInfo.SF1.a && workingInfo.SF1.b && workingInfo.SF2.a && workingInfo.SF2.b) &&
+      computed.qfWinners.length === 4
+    ) {
+      workingDraw = shuffleSemiFinalsDraw(computed.qfWinners, state.groups);
+      workingInfo = computeTournament({ ...state, draw: workingDraw }).info;
+    }
+
+    const ids =
+      computed.stage === 'G'
+        ? computed.gIds
+        : computed.stage === 'QF'
+          ? ['QF1', 'QF2', 'QF3', 'QF4']
+          : computed.stage === 'SF'
+            ? ['SF1', 'SF2']
+            : ['F', '3P'];
+
+    const nextResults = { ...state.results };
+    let filled = 0;
+
+    ids.forEach((id) => {
+      const mInfo = workingInfo[id];
+      if (mInfo && mInfo.a && mInfo.b && !mInfo.res) {
+        nextResults[id] = { a: mInfo.a, b: mInfo.b, sets: generateSampleSets() };
+        filled++;
+      }
+    });
+
+    setState((prev) => ({
+      ...prev,
+      draw: workingDraw,
+      results: nextResults,
+    }));
+
+    showToast(
+      filled
+        ? `Filled ${filled} match${filled > 1 ? 'es' : ''} (5 pairs · 8-game pro set).`
+        : 'Nothing to fill yet in this stage.'
+    );
+  };
+
+  const handlePlaceTeam = (team: string, from: BracketSlotKey, to: BracketSlotKey) => {
+    if (from === to) return;
+    const isQf = from.startsWith('QF') && to.startsWith('QF');
+    const isSf = from.startsWith('SF') && to.startsWith('SF');
+    if (!isQf && !isSf) return;
+
+    const fromMatch = from.split('.')[0];
+    const toMatch = to.split('.')[0];
+    if (computed.info[fromMatch]?.res || computed.info[toMatch]?.res) {
+      showToast(
+        isQf
+          ? 'Clear that quarter-final’s score before changing its players.'
+          : 'Clear that semi-final’s score before changing its players.'
+      );
+      return;
+    }
+
+    if (isQf) {
+      const fromKey = from as QFSlotKey;
+      const toKey = to as QFSlotKey;
+      let nextQfDraw = computed.syncedQfDraw;
+      const currentAtTarget = getQfSlotValue(nextQfDraw, toKey);
+      nextQfDraw = setQfSlotValue(
+        nextQfDraw,
+        fromKey,
+        currentAtTarget && currentAtTarget !== team ? currentAtTarget : null
+      );
+      nextQfDraw = setQfSlotValue(nextQfDraw, toKey, team);
+      QF_SLOTS.forEach((slotKey) => {
+        if (slotKey !== toKey && slotKey !== fromKey && getQfSlotValue(nextQfDraw, slotKey) === team) {
+          nextQfDraw = setQfSlotValue(nextQfDraw, slotKey, null);
+        }
+      });
+      setState((prev) => ({ ...prev, qfDraw: nextQfDraw }));
+      setSelectedSlot(null);
+      return;
+    }
+
+    const fromKey = from as SlotKey;
+    const toKey = to as SlotKey;
+    let nextDraw = computed.syncedDraw;
+    const currentAtTarget = getSlotValue(nextDraw, toKey);
+    nextDraw = setSlotValue(
+      nextDraw,
+      fromKey,
+      currentAtTarget && currentAtTarget !== team ? currentAtTarget : null
+    );
+    nextDraw = setSlotValue(nextDraw, toKey, team);
+    SLOTS.forEach((slotKey) => {
+      if (slotKey !== toKey && slotKey !== fromKey && getSlotValue(nextDraw, slotKey) === team) {
+        nextDraw = setSlotValue(nextDraw, slotKey, null);
+      }
+    });
+
+    setState((prev) => ({ ...prev, draw: nextDraw }));
+    setSelectedSlot(null);
+  };
+
+  const handleShuffleQfDraw = () => {
+    if (computed.qfQualifiers.length < 8) {
+      showToast('Finish all four groups first.');
+      return;
+    }
+    if (
+      computed.info.QF1.res ||
+      computed.info.QF2.res ||
+      computed.info.QF3.res ||
+      computed.info.QF4.res
+    ) {
+      showToast('Clear the quarter-final scores before redrawing.');
+      return;
+    }
+    const nextQfDraw = shuffleQuarterFinalsDraw(computed.qfQualifiers, state.groups);
+    setState((prev) => ({ ...prev, qfDraw: nextQfDraw }));
+    setSelectedSlot(null);
+  };
+
+  const handleShuffleDraw = () => {
+    if (computed.qfWinners.length < 4) {
+      showToast('Play all four quarter-finals first.');
+      return;
+    }
+    if (computed.info.SF1.res || computed.info.SF2.res) {
+      showToast('Clear the semi-final scores before redrawing.');
+      return;
+    }
+    const nextDraw = shuffleSemiFinalsDraw(computed.qfWinners, state.groups);
+    setState((prev) => ({ ...prev, draw: nextDraw }));
+    setSelectedSlot(null);
+  };
+
+  const handleResetDraw = () => {
+    const sfLocked = Boolean(computed.info.SF1.res || computed.info.SF2.res);
+    const qfLocked = Boolean(
+      computed.info.QF1.res ||
+        computed.info.QF2.res ||
+        computed.info.QF3.res ||
+        computed.info.QF4.res
+    );
+
+    if (sfLocked) {
+      showToast('Clear the semi-final scores before resetting the draw.');
+      return;
+    }
+
+    setState((prev) => ({
+      ...prev,
+      qfDraw: qfLocked ? prev.qfDraw : createEmptyQfDraw(),
+      draw: { SF1: [null, null], SF2: [null, null] },
+    }));
+    setSelectedSlot(null);
+  };
+
+  const handleSaveScore = (matchId: string, sets: PairScore[]) => {
+    const matchInfo = computed.info[matchId];
+    if (!matchInfo || !matchInfo.a || !matchInfo.b) return;
+    setState((prev) => ({
+      ...prev,
+      results: {
+        ...prev.results,
+        [matchId]: { a: matchInfo.a!, b: matchInfo.b!, sets },
+      },
+    }));
+    setDialogMatchId(null);
+    showToast('Score saved');
+  };
+
+  const handleClearScore = (matchId: string) => {
+    setState((prev) => {
+      const nextResults = { ...prev.results };
+      delete nextResults[matchId];
+      return { ...prev, results: nextResults };
+    });
+    setDialogMatchId(null);
+    showToast('Score cleared.');
+  };
+
+  const activeDialogMatch = dialogMatchId ? computed.sched.byId[dialogMatchId] : null;
+  const activeDialogInfo = dialogMatchId ? computed.info[dialogMatchId] : null;
+
+  return (
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)] pt-5 pb-12 px-4">
+      <div className="max-w-[1180px] mx-auto flex flex-col gap-5">
+        <Header
+          name={state.name}
+          teamCount={state.teams.length}
+          courts={state.settings.courts}
+          computed={computed}
+          armedReset={armed === 'reset'}
+          isDark={isDark}
+          onNameChange={handleNameChange}
+          onFillStage={handleFillStage}
+          onResetScores={handleResetScores}
+          onToggleTheme={handleToggleTheme}
+        />
+
+        <nav
+          role="tablist"
+          aria-label="Tournament sections"
+          className="flex gap-1 border-b border-[var(--line)] overflow-x-auto"
+        >
+          {TAB_LABELS.map(({ id, label }) => {
+            const active = tab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => handleSelectTab(id)}
+                className={`bg-transparent border-0 border-b-[3px] px-4 pt-2.5 pb-[9px] -mb-px font-display font-semibold text-[19px] uppercase tracking-[0.05em] whitespace-nowrap shrink-0 transition-colors ${
+                  active
+                    ? 'text-[var(--fg)] border-[var(--court)]'
+                    : 'text-[var(--muted)] border-transparent hover:text-[var(--fg)]'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
+        </nav>
+
+        <main className="flex flex-col gap-5 min-w-0">
+          {tab === 'schedule' && (
+            <ScheduleView
+              settings={state.settings}
+              computed={computed}
+              onUpdateSettings={handleUpdateSettings}
+              onOpenScore={setDialogMatchId}
+            />
+          )}
+
+          {tab === 'standings' && <StandingsView computed={computed} />}
+
+          {tab === 'bracket' && (
+            <BracketView
+              computed={computed}
+              groups={state.groups}
+              settings={state.settings}
+              selectedSlot={selectedSlot}
+              onSelectSlot={setSelectedSlot}
+              onPlaceTeam={handlePlaceTeam}
+              onShuffleQfDraw={handleShuffleQfDraw}
+              onShuffleDraw={handleShuffleDraw}
+              onResetDraw={handleResetDraw}
+              onOpenScore={setDialogMatchId}
+              onToast={showToast}
+            />
+          )}
+
+          {tab === 'teams' && (
+            <TeamsView
+              teams={state.teams}
+              groups={state.groups}
+              teamMap={computed.teamMap}
+              armedAction={armed === 'deal' || armed === 'rand' ? armed : null}
+              onRenameTeam={handleRenameTeam}
+              onAddTeam={handleAddTeam}
+              onRemoveTeam={handleRemoveTeam}
+              onMoveGroupTeam={handleMoveGroupTeam}
+              onDealGroups={handleDealGroups}
+              onRandomGroups={handleRandomGroups}
+            />
+          )}
+        </main>
+      </div>
+
+      {activeDialogMatch && activeDialogInfo && activeDialogInfo.a && activeDialogInfo.b && (
+        <ScoreDialog
+          key={activeDialogMatch.id}
+          match={activeDialogMatch}
+          info={activeDialogInfo}
+          teamMap={computed.teamMap}
+          timeLabel={formatTime(
+            state.settings.start,
+            state.settings.len,
+            activeDialogMatch.slot
+          )}
+          onSave={handleSaveScore}
+          onClear={handleClearScore}
+          onClose={() => setDialogMatchId(null)}
+        />
+      )}
+
+      {toastMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed left-1/2 -translate-x-1/2 bottom-4 bg-[var(--fg)] text-[var(--bg)] px-4 py-2.5 rounded-[6px] font-semibold z-[60] max-w-[calc(100%-32px)] shadow-lg"
+        >
+          {toastMsg}
+        </div>
+      )}
+    </div>
+  );
+}

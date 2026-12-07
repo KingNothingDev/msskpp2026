@@ -1,0 +1,6 @@
+{
+  "name": "Baseline Open",
+  "description": "Tennis tournament organizer for 14 teams across 4 groups with automatic court scheduling, live standings, and an interactive knockout bracket.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
