@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import type { Timestamp } from 'firebase/firestore';
 import { Calendar, GitBranch, Trophy, Users } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BracketView } from './components/BracketView';
@@ -7,6 +9,13 @@ import { ScheduleView } from './components/ScheduleView';
 import { ScoreDialog } from './components/ScoreDialog';
 import { StandingsView } from './components/StandingsView';
 import { TeamsView } from './components/TeamsView';
+import { UnlockDialog } from './components/UnlockDialog';
+import { auth } from './firebase';
+import {
+  saveTournamentToCloud,
+  serializeStateSignature,
+  subscribeToTournament,
+} from './utils/cloudSync';
 import type {
   BracketSlotKey,
   GroupLetter,
@@ -20,29 +29,29 @@ import type {
   TournamentState,
 } from './types/tournament';
 import {
+  DEFAULT_TOURNAMENT_NAME,
   MIN_TEAMS,
-  QF_SLOTS,
   SLOTS,
   TABS,
   THEME_KEY,
   computeTournament,
+  createDefaultQfSeeds,
   createEmptyQfDraw,
   dealGroups,
   formatTime,
   generateSampleSets,
-  getQfSlotValue,
   getSlotValue,
   loadState,
   moveOrSwapGroupTeam,
   nextTeamId,
   removeTeamFromGroups,
   saveState,
-  setQfSlotValue,
   setSlotValue,
   shuffle,
-  shuffleQuarterFinalsDraw,
+  shuffleQuarterFinalsSeeds,
   shuffleSemiFinalsDraw,
   smallestGroup,
+  swapQfSeedSlots,
 } from './utils/tournament';
 
 type ArmedKey = 'reset' | 'deal' | 'rand' | null;
@@ -74,8 +83,12 @@ export default function App() {
   const [state, setState] = useState<TournamentState>(() => loadState());
   const [tab, setTab] = useState<TabId>(() => getTabFromHash());
   const [isDark, setIsDark] = useState<boolean>(() => getInitialDark());
+  const [user, setUser] = useState<User | null>(null);
+  const [cloudReady, setCloudReady] = useState<boolean>(false);
+  const [isLocked, setIsLocked] = useState<boolean>(true);
+  const [showUnlockDialog, setShowUnlockDialog] = useState<boolean>(false);
   const [armed, setArmed] = useState<ArmedKey>(null);
-  const [selectedSlot, setSelectedSlot] = useState<{ team: string; from: BracketSlotKey } | null>(
+  const [selectedSlot, setSelectedSlot] = useState<{ id: string; from: BracketSlotKey } | null>(
     null
   );
   const [dialogMatchId, setDialogMatchId] = useState<string | null>(null);
@@ -83,10 +96,44 @@ export default function App() {
 
   const toastTimerRef = useRef<number | null>(null);
   const armedTimerRef = useRef<number | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const remoteCreatedAtRef = useRef<Timestamp | null>(null);
+  const remoteExistsRef = useRef<boolean>(false);
+  const lastSyncedSigRef = useRef<string | null>(null);
 
   const computed = useMemo(() => computeTournament(state), [state]);
 
-  // Persist tournament state and keep syncedQfDraw/syncedDraw in state when teams auto-advance
+  // Track Firebase Auth user state
+  useEffect(() => {
+    return onAuthStateChanged(auth, (nextUser) => {
+      setUser(nextUser);
+    });
+  }, []);
+
+  // Subscribe to real-time tournament updates from Firestore across all devices
+  useEffect(() => {
+    const unsubscribe = subscribeToTournament(
+      (remoteState, createdAt) => {
+        remoteExistsRef.current = true;
+        remoteCreatedAtRef.current = createdAt;
+        const remoteSig = serializeStateSignature(remoteState);
+        lastSyncedSigRef.current = remoteSig;
+        setCloudReady(true);
+        setState((prev) => (serializeStateSignature(prev) === remoteSig ? prev : remoteState));
+      },
+      () => {
+        remoteExistsRef.current = false;
+        remoteCreatedAtRef.current = null;
+        setCloudReady(true);
+      },
+      () => {
+        // Structured error already logged by handleFirestoreError
+      }
+    );
+    return unsubscribe;
+  }, []);
+
+  // Persist local cache & keep syncedQfDraw/syncedDraw normalized in state
   useEffect(() => {
     if (computed.drawChanged) {
       setState((prev) => ({
@@ -99,9 +146,36 @@ export default function App() {
     saveState(state);
   }, [state, computed.drawChanged, computed.syncedQfDraw, computed.syncedDraw]);
 
+  // Debounced cloud sync to Firestore when unlocked and signed in (avoids per-keystroke & no-op writes)
+  useEffect(() => {
+    if (isLocked || !cloudReady || !user || !user.emailVerified || computed.drawChanged) return;
+
+    const currentSig = serializeStateSignature(state);
+    if (remoteExistsRef.current && currentSig === lastSyncedSigRef.current) return;
+
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      const uid = user.uid;
+      lastSyncedSigRef.current = currentSig;
+      void saveTournamentToCloud(state, uid, remoteCreatedAtRef.current).catch((err) => {
+        lastSyncedSigRef.current = null;
+        const msg = err instanceof Error ? err.message : '';
+        if (msg.includes('Quota exceeded')) {
+          setToastMsg('Daily cloud sync quota reached. Changes saved locally.');
+        } else {
+          setToastMsg('Cloud sync failed. Please try again.');
+        }
+      });
+    }, 1000);
+
+    return () => {
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    };
+  }, [state, isLocked, cloudReady, user, computed.drawChanged]);
+
   // Keep document title synchronized with tournament name
   useEffect(() => {
-    document.title = state.name.trim() || 'Baseline Open';
+    document.title = state.name.trim() || DEFAULT_TOURNAMENT_NAME;
   }, [state.name]);
 
   // Apply light/dark root class
@@ -124,6 +198,7 @@ export default function App() {
     return () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       if (armedTimerRef.current) window.clearTimeout(armedTimerRef.current);
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     };
   }, []);
 
@@ -177,11 +252,50 @@ export default function App() {
     setSelectedSlot(null);
   };
 
+  const handleToggleLock = () => {
+    if (isLocked) {
+      setShowUnlockDialog(true);
+      return;
+    }
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (cloudReady && user?.emailVerified) {
+      const currentSig = serializeStateSignature(state);
+      if (!remoteExistsRef.current || currentSig !== lastSyncedSigRef.current) {
+        lastSyncedSigRef.current = currentSig;
+        void saveTournamentToCloud(state, user.uid, remoteCreatedAtRef.current).catch(() => {
+          lastSyncedSigRef.current = null;
+        });
+      }
+    }
+    setIsLocked(true);
+    setArmed(null);
+    setSelectedSlot(null);
+    setDialogMatchId(null);
+    showToast('Locked (view-only mode).');
+  };
+
+  const handleUnlockSuccess = (signedInUser: User) => {
+    setUser(signedInUser);
+    setIsLocked(false);
+    setShowUnlockDialog(false);
+    showToast('Unlocked · syncing to all devices.');
+  };
+
+  const handleOpenScore = (matchId: string) => {
+    if (isLocked) return;
+    setDialogMatchId(matchId);
+  };
+
   const handleNameChange = (name: string) => {
+    if (isLocked) return;
     setState((prev) => ({ ...prev, name }));
   };
 
   const handleUpdateSettings = (patch: Partial<ScheduleSettings>) => {
+    if (isLocked) return;
     setState((prev) => ({
       ...prev,
       settings: { ...prev.settings, ...patch },
@@ -189,6 +303,7 @@ export default function App() {
   };
 
   const handleRenameTeam = (id: string, name: string) => {
+    if (isLocked) return;
     setState((prev) => ({
       ...prev,
       teams: prev.teams.map((t) => (t.id === id ? { ...t, name } : t)),
@@ -196,6 +311,11 @@ export default function App() {
   };
 
   const handleAddTeam = (rawName: string) => {
+    if (isLocked) return;
+    if (state.teams.length >= 32) {
+      showToast('Maximum of 32 teams reached.');
+      return;
+    }
     const id = nextTeamId(state.teams);
     const name = rawName.trim() || `Team ${state.teams.length + 1}`;
     const targetGroup = smallestGroup(state.groups);
@@ -212,7 +332,7 @@ export default function App() {
   };
 
   const handleRemoveTeam = (id: string) => {
-    if (state.teams.length <= MIN_TEAMS) return;
+    if (isLocked || state.teams.length <= MIN_TEAMS) return;
     const removedName = computed.teamMap[id] || 'Team';
 
     setState((prev) => {
@@ -262,7 +382,7 @@ export default function App() {
         draw: nextDraw,
       };
     });
-    setSelectedSlot((cur) => (cur?.team === id ? null : cur));
+    setSelectedSlot((cur) => (cur?.id === id ? null : cur));
     showToast(`Removed ${removedName}.`);
   };
 
@@ -271,6 +391,7 @@ export default function App() {
     targetGroup: GroupLetter,
     targetTeamId?: string
   ) => {
+    if (isLocked) return;
     const res = moveOrSwapGroupTeam(state.groups, teamId, targetGroup, targetTeamId);
     if (!res.ok) {
       if (res.reason) showToast(res.reason);
@@ -292,6 +413,7 @@ export default function App() {
   };
 
   const handleResetScores = () => {
+    if (isLocked) return;
     askConfirm('reset', hasScores, () => {
       setState((prev) => ({
         ...prev,
@@ -305,6 +427,7 @@ export default function App() {
   };
 
   const handleDealGroups = () => {
+    if (isLocked) return;
     askConfirm('deal', hasScores, () => {
       setState((prev) => ({
         ...prev,
@@ -319,6 +442,7 @@ export default function App() {
   };
 
   const handleRandomGroups = () => {
+    if (isLocked) return;
     askConfirm('rand', hasScores, () => {
       setState((prev) => ({
         ...prev,
@@ -333,6 +457,7 @@ export default function App() {
   };
 
   const handleFillStage = () => {
+    if (isLocked) return;
     if (computed.stage === 'done') {
       showToast('Every match has been played.');
       return;
@@ -383,8 +508,8 @@ export default function App() {
     );
   };
 
-  const handlePlaceTeam = (team: string, from: BracketSlotKey, to: BracketSlotKey) => {
-    if (from === to) return;
+  const handlePlaceTeam = (itemId: string, from: BracketSlotKey, to: BracketSlotKey) => {
+    if (isLocked || from === to) return;
     const isQf = from.startsWith('QF') && to.startsWith('QF');
     const isSf = from.startsWith('SF') && to.startsWith('SF');
     if (!isQf && !isSf) return;
@@ -403,20 +528,10 @@ export default function App() {
     if (isQf) {
       const fromKey = from as QFSlotKey;
       const toKey = to as QFSlotKey;
-      let nextQfDraw = computed.syncedQfDraw;
-      const currentAtTarget = getQfSlotValue(nextQfDraw, toKey);
-      nextQfDraw = setQfSlotValue(
-        nextQfDraw,
-        fromKey,
-        currentAtTarget && currentAtTarget !== team ? currentAtTarget : null
-      );
-      nextQfDraw = setQfSlotValue(nextQfDraw, toKey, team);
-      QF_SLOTS.forEach((slotKey) => {
-        if (slotKey !== toKey && slotKey !== fromKey && getQfSlotValue(nextQfDraw, slotKey) === team) {
-          nextQfDraw = setQfSlotValue(nextQfDraw, slotKey, null);
-        }
-      });
-      setState((prev) => ({ ...prev, qfDraw: nextQfDraw }));
+      setState((prev) => ({
+        ...prev,
+        qfSeeds: swapQfSeedSlots(prev.qfSeeds, fromKey, toKey),
+      }));
       setSelectedSlot(null);
       return;
     }
@@ -428,11 +543,11 @@ export default function App() {
     nextDraw = setSlotValue(
       nextDraw,
       fromKey,
-      currentAtTarget && currentAtTarget !== team ? currentAtTarget : null
+      currentAtTarget && currentAtTarget !== itemId ? currentAtTarget : null
     );
-    nextDraw = setSlotValue(nextDraw, toKey, team);
+    nextDraw = setSlotValue(nextDraw, toKey, itemId);
     SLOTS.forEach((slotKey) => {
-      if (slotKey !== toKey && slotKey !== fromKey && getSlotValue(nextDraw, slotKey) === team) {
+      if (slotKey !== toKey && slotKey !== fromKey && getSlotValue(nextDraw, slotKey) === itemId) {
         nextDraw = setSlotValue(nextDraw, slotKey, null);
       }
     });
@@ -442,10 +557,7 @@ export default function App() {
   };
 
   const handleShuffleQfDraw = () => {
-    if (computed.qfQualifiers.length < 8) {
-      showToast('Finish all four groups first.');
-      return;
-    }
+    if (isLocked) return;
     if (
       computed.info.QF1.res ||
       computed.info.QF2.res ||
@@ -455,12 +567,14 @@ export default function App() {
       showToast('Clear the quarter-final scores before redrawing.');
       return;
     }
-    const nextQfDraw = shuffleQuarterFinalsDraw(computed.qfQualifiers, state.groups);
-    setState((prev) => ({ ...prev, qfDraw: nextQfDraw }));
+    const nextQfSeeds = shuffleQuarterFinalsSeeds();
+    setState((prev) => ({ ...prev, qfSeeds: nextQfSeeds }));
     setSelectedSlot(null);
+    showToast('Quarter-finals redrawn.');
   };
 
   const handleShuffleDraw = () => {
+    if (isLocked) return;
     if (computed.qfWinners.length < 4) {
       showToast('Play all four quarter-finals first.');
       return;
@@ -475,6 +589,7 @@ export default function App() {
   };
 
   const handleResetDraw = () => {
+    if (isLocked) return;
     const sfLocked = Boolean(computed.info.SF1.res || computed.info.SF2.res);
     const qfLocked = Boolean(
       computed.info.QF1.res ||
@@ -490,13 +605,16 @@ export default function App() {
 
     setState((prev) => ({
       ...prev,
+      qfSeeds: qfLocked ? prev.qfSeeds : createDefaultQfSeeds(),
       qfDraw: qfLocked ? prev.qfDraw : createEmptyQfDraw(),
       draw: { SF1: [null, null], SF2: [null, null] },
     }));
     setSelectedSlot(null);
+    showToast('Bracket order reset.');
   };
 
   const handleSaveScore = (matchId: string, sets: PairScore[]) => {
+    if (isLocked) return;
     const matchInfo = computed.info[matchId];
     if (!matchInfo || !matchInfo.a || !matchInfo.b) return;
     setState((prev) => ({
@@ -511,6 +629,7 @@ export default function App() {
   };
 
   const handleClearScore = (matchId: string) => {
+    if (isLocked) return;
     setState((prev) => {
       const nextResults = { ...prev.results };
       delete nextResults[matchId];
@@ -524,8 +643,8 @@ export default function App() {
   const activeDialogInfo = dialogMatchId ? computed.info[dialogMatchId] : null;
 
   return (
-    <div className="min-h-screen text-[var(--fg)] pt-6 pb-28 md:pb-14 px-4 sm:px-6">
-      <div className="max-w-[1180px] mx-auto flex flex-col gap-6">
+    <div className="relative isolate min-h-screen text-[var(--fg)] pt-6 pb-28 md:pb-14 px-4 sm:px-6">
+      <div className="relative z-10 max-w-[1180px] mx-auto flex flex-col gap-6">
         <Header
           name={state.name}
           teamCount={state.teams.length}
@@ -533,9 +652,11 @@ export default function App() {
           computed={computed}
           armedReset={armed === 'reset'}
           isDark={isDark}
+          isLocked={isLocked}
           onNameChange={handleNameChange}
           onFillStage={handleFillStage}
           onResetScores={handleResetScores}
+          onToggleLock={handleToggleLock}
           onToggleTheme={handleToggleTheme}
         />
 
@@ -544,7 +665,7 @@ export default function App() {
           <nav
             role="tablist"
             aria-label="Tournament sections"
-            className="ios-dock pointer-events-auto inline-flex items-center gap-1 p-1.5 rounded-full"
+            className="pointer-events-auto inline-flex items-center gap-1 p-1.5 rounded-full bg-gradient-to-br from-[#7B1A30] via-[#5E1123] to-[#430A18] dark:from-[#6B1529] dark:via-[#4F0D1D] dark:to-[#380713] backdrop-blur-2xl border border-white/22 dark:border-white/16 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_14px_34px_-8px_rgba(94,17,35,0.45)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_18px_40px_-8px_rgba(0,0,0,0.65)]"
           >
             {TAB_ITEMS.map(({ id, label, Icon }) => {
               const active = tab === id;
@@ -556,16 +677,14 @@ export default function App() {
                   aria-selected={active}
                   onClick={() => handleSelectTab(id)}
                   className={`relative inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-[14px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                    active
-                      ? 'text-[var(--court)]'
-                      : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                    active ? 'text-[#5E1123]' : 'text-white/80 hover:text-white'
                   }`}
                 >
                   {active && (
                     <motion.span
                       layoutId="ios-desktop-tab"
                       transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                      className="absolute inset-0 rounded-full bg-[var(--surface-solid)] shadow-[0_2px_10px_rgba(15,23,42,0.08)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.45)]"
+                      className="absolute inset-0 rounded-full bg-white shadow-[0_2px_10px_rgba(0,0,0,0.24)]"
                       aria-hidden="true"
                     />
                   )}
@@ -582,8 +701,9 @@ export default function App() {
             <ScheduleView
               settings={state.settings}
               computed={computed}
+              isLocked={isLocked}
               onUpdateSettings={handleUpdateSettings}
-              onOpenScore={setDialogMatchId}
+              onOpenScore={handleOpenScore}
             />
           )}
 
@@ -594,13 +714,14 @@ export default function App() {
               computed={computed}
               groups={state.groups}
               settings={state.settings}
+              isLocked={isLocked}
               selectedSlot={selectedSlot}
               onSelectSlot={setSelectedSlot}
               onPlaceTeam={handlePlaceTeam}
               onShuffleQfDraw={handleShuffleQfDraw}
               onShuffleDraw={handleShuffleDraw}
               onResetDraw={handleResetDraw}
-              onOpenScore={setDialogMatchId}
+              onOpenScore={handleOpenScore}
               onToast={showToast}
             />
           )}
@@ -611,6 +732,7 @@ export default function App() {
               groups={state.groups}
               teamMap={computed.teamMap}
               armedAction={armed === 'deal' || armed === 'rand' ? armed : null}
+              isLocked={isLocked}
               onRenameTeam={handleRenameTeam}
               onAddTeam={handleAddTeam}
               onRemoveTeam={handleRemoveTeam}
@@ -658,20 +780,32 @@ export default function App() {
         })}
       </nav>
 
-      {activeDialogMatch && activeDialogInfo && activeDialogInfo.a && activeDialogInfo.b && (
-        <ScoreDialog
-          key={activeDialogMatch.id}
-          match={activeDialogMatch}
-          info={activeDialogInfo}
-          teamMap={computed.teamMap}
-          timeLabel={formatTime(
-            state.settings.start,
-            state.settings.len,
-            activeDialogMatch.slot
-          )}
-          onSave={handleSaveScore}
-          onClear={handleClearScore}
-          onClose={() => setDialogMatchId(null)}
+      {!isLocked &&
+        activeDialogMatch &&
+        activeDialogInfo &&
+        activeDialogInfo.a &&
+        activeDialogInfo.b && (
+          <ScoreDialog
+            key={activeDialogMatch.id}
+            match={activeDialogMatch}
+            info={activeDialogInfo}
+            teamMap={computed.teamMap}
+            timeLabel={formatTime(
+              state.settings.start,
+              state.settings.len,
+              activeDialogMatch.slot
+            )}
+            onSave={handleSaveScore}
+            onClear={handleClearScore}
+            onClose={() => setDialogMatchId(null)}
+          />
+        )}
+
+      {showUnlockDialog && (
+        <UnlockDialog
+          user={user}
+          onUnlock={handleUnlockSuccess}
+          onClose={() => setShowUnlockDialog(false)}
         />
       )}
 
@@ -690,6 +824,23 @@ export default function App() {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Full-viewport autofit looping arena video background */}
+      <div
+        className="fixed inset-0 -z-10 overflow-hidden pointer-events-none select-none"
+        aria-hidden="true"
+      >
+        <video
+          src="/assets/aistudio/loop_1796766232519_621ecf5c.webm"
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="auto"
+          className="w-full h-full object-cover object-center"
+        />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#eef3fa]/74 via-[#eef3fa]/50 to-[#eef3fa]/68 dark:from-[#060b14]/68 dark:via-[#060b14]/42 dark:to-[#060b14]/70" />
+      </div>
     </div>
   );
 }

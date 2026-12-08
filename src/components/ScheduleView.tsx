@@ -5,6 +5,7 @@ import { formatTime } from '../utils/tournament';
 interface ScheduleViewProps {
   settings: ScheduleSettings;
   computed: ComputedTournament;
+  isLocked: boolean;
   onUpdateSettings: (patch: Partial<ScheduleSettings>) => void;
   onOpenScore: (matchId: string) => void;
 }
@@ -14,15 +15,18 @@ function MatchCard({
   info,
   teamMap,
   timeLabel,
+  isLocked,
   onOpen,
 }: {
   match: ScheduledMatch;
   info: MatchInfo;
   teamMap: Record<string, string>;
   timeLabel: string;
+  isLocked: boolean;
   onOpen: (id: string) => void;
 }) {
   const ready = Boolean(info.a && info.b);
+  const interactive = ready && !isLocked;
   const playedPairs = info.res
     ? info.res.sets.filter((p): p is [number, number] => p !== null)
     : [];
@@ -69,9 +73,13 @@ function MatchCard({
   return (
     <button
       type="button"
-      disabled={!ready}
-      onClick={() => ready && onOpen(match.id)}
-      className="ios-glass-interactive w-full min-w-0 text-left rounded-[22px] p-4 flex flex-col gap-2.5 disabled:opacity-70 disabled:cursor-default"
+      disabled={!interactive}
+      onClick={() => interactive && onOpen(match.id)}
+      className={`${
+        interactive ? 'ios-glass-interactive' : 'ios-glass cursor-default'
+      } w-full min-w-0 text-left rounded-[22px] p-4 flex flex-col gap-2.5 ${
+        !ready ? 'opacity-70' : ''
+      }`}
     >
       <span className="flex items-center justify-between gap-2 text-[12.5px] font-medium tabular-nums">
         <span className="font-semibold text-[var(--court)] whitespace-nowrap">
@@ -97,10 +105,12 @@ function MatchCard({
         {ready ? (
           <>
             <span className="font-medium">{info.res ? 'Final score' : 'Not played'}</span>
-            <span className="inline-flex items-center gap-0.5 text-[var(--court)] font-semibold">
-              <span>{info.res ? 'Edit' : 'Enter score'}</span>
-              <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </span>
+            {!isLocked && (
+              <span className="inline-flex items-center gap-0.5 text-[var(--court)] font-semibold">
+                <span>{info.res ? 'Edit' : 'Enter score'}</span>
+                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </span>
+            )}
           </>
         ) : (
           <span>Waiting for teams</span>
@@ -113,6 +123,7 @@ function MatchCard({
 export function ScheduleView({
   settings,
   computed,
+  isLocked,
   onUpdateSettings,
   onOpenScore,
 }: ScheduleViewProps) {
@@ -120,7 +131,7 @@ export function ScheduleView({
 
   return (
     <div className="flex flex-col gap-7 min-w-0">
-      <section className="ios-glass rounded-[24px] p-5 flex flex-row flex-wrap items-end gap-4">
+      <section className="rounded-[24px] p-5 flex flex-row flex-wrap items-end gap-4 backdrop-blur-2xl bg-gradient-to-br from-[#DFEEF9] via-[#C8E1F4] to-[#B2D4EE] dark:from-[#1B334B] dark:via-[#15293E] dark:to-[#0F1F30] border border-white/80 dark:border-[#93C5FD]/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_12px_30px_-10px_rgba(74,132,184,0.28)] dark:shadow-[inset_0_1px_0_rgba(186,230,253,0.18),0_14px_34px_-10px_rgba(0,0,0,0.6)]">
         <label
           htmlFor="set-courts"
           className="flex flex-col gap-1.5 text-[12.5px] font-semibold text-[var(--muted)]"
@@ -129,8 +140,9 @@ export function ScheduleView({
           <select
             id="set-courts"
             value={settings.courts}
+            disabled={isLocked}
             onChange={(e) => onUpdateSettings({ courts: Number(e.target.value) })}
-            className="ios-input min-w-[116px] min-h-[42px] px-3 py-2 rounded-[12px] text-[15px] font-medium text-[var(--fg)] tabular-nums"
+            className="ios-input min-w-[116px] min-h-[42px] px-3 py-2 rounded-[12px] text-[15px] font-medium text-[var(--fg)] tabular-nums disabled:opacity-75 disabled:cursor-default"
           >
             {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
               <option key={n} value={n}>
@@ -149,10 +161,11 @@ export function ScheduleView({
             id="set-start"
             type="time"
             value={settings.start}
+            disabled={isLocked}
             onChange={(e) => {
               if (e.target.value) onUpdateSettings({ start: e.target.value });
             }}
-            className="ios-input min-w-[128px] min-h-[42px] px-3 py-2 rounded-[12px] text-[15px] font-medium text-[var(--fg)] tabular-nums"
+            className="ios-input min-w-[128px] min-h-[42px] px-3 py-2 rounded-[12px] text-[15px] font-medium text-[var(--fg)] tabular-nums disabled:opacity-75 disabled:cursor-default"
           />
         </label>
 
@@ -168,11 +181,12 @@ export function ScheduleView({
             max={240}
             step={5}
             value={settings.len}
+            disabled={isLocked}
             onChange={(e) => {
               const v = Math.max(15, Math.min(240, Number(e.target.value) || 90));
               onUpdateSettings({ len: v });
             }}
-            className="ios-input min-w-[116px] min-h-[42px] px-3 py-2 rounded-[12px] text-[15px] font-medium text-[var(--fg)] tabular-nums"
+            className="ios-input min-w-[116px] min-h-[42px] px-3 py-2 rounded-[12px] text-[15px] font-medium text-[var(--fg)] tabular-nums disabled:opacity-75 disabled:cursor-default"
           />
         </label>
 
@@ -207,6 +221,7 @@ export function ScheduleView({
                   info={info[match.id]}
                   teamMap={teamMap}
                   timeLabel={timeStr}
+                  isLocked={isLocked}
                   onOpen={onOpenScore}
                 />
               ))}

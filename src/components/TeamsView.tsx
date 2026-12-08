@@ -8,6 +8,7 @@ interface TeamsViewProps {
   groups: GroupsMap;
   teamMap: Record<string, string>;
   armedAction: 'deal' | 'rand' | null;
+  isLocked: boolean;
   onRenameTeam: (id: string, name: string) => void;
   onAddTeam: (name: string) => void;
   onRemoveTeam: (id: string) => void;
@@ -21,6 +22,7 @@ export function TeamsView({
   groups,
   teamMap,
   armedAction,
+  isLocked,
   onRenameTeam,
   onAddTeam,
   onRemoveTeam,
@@ -34,11 +36,12 @@ export function TeamsView({
   const [overGroup, setOverGroup] = useState<GroupLetter | null>(null);
   const [overTeamId, setOverTeamId] = useState<string | null>(null);
 
-  const canRemove = teams.length > MIN_TEAMS;
-  const activeMover = dragged ?? selected;
+  const canRemove = !isLocked && teams.length > MIN_TEAMS;
+  const activeMover = isLocked ? null : (dragged ?? selected);
 
   const handleAddSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (isLocked) return;
     onAddTeam(newTeamName);
     setNewTeamName('');
   };
@@ -54,6 +57,7 @@ export function TeamsView({
     teamId: string,
     fromGroup: GroupLetter
   ) => {
+    if (isLocked) return;
     setDragged({ teamId, fromGroup });
     setSelected(null);
     try {
@@ -116,6 +120,7 @@ export function TeamsView({
   };
 
   const handleTeamClick = (teamId: string, group: GroupLetter) => {
+    if (isLocked) return;
     if (!selected) {
       setSelected({ teamId, fromGroup: group });
       return;
@@ -149,7 +154,7 @@ export function TeamsView({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 min-w-0">
-      <section className="ios-glass rounded-[24px] p-5 flex flex-col gap-4 min-w-0">
+      <section className="rounded-[24px] p-5 flex flex-col gap-4 min-w-0 backdrop-blur-2xl bg-gradient-to-br from-[#DFEEF9] via-[#C8E1F4] to-[#B2D4EE] dark:from-[#1B334B] dark:via-[#15293E] dark:to-[#0F1F30] border border-white/80 dark:border-[#93C5FD]/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_12px_30px_-10px_rgba(74,132,184,0.28)] dark:shadow-[inset_0_1px_0_rgba(186,230,253,0.18),0_14px_34px_-10px_rgba(0,0,0,0.6)]">
         <div>
           <h2 className="font-display font-bold text-[22px] tracking-[-0.02em] text-[var(--fg)]">
             Teams
@@ -175,8 +180,13 @@ export function TeamsView({
                 value={team.name}
                 maxLength={40}
                 autoComplete="off"
-                onChange={(e) => onRenameTeam(team.id, e.target.value)}
-                className="ios-input w-full min-w-0 min-h-[42px] px-3 py-2 rounded-[12px] text-[14.5px] font-medium text-[var(--fg)]"
+                readOnly={isLocked}
+                onChange={(e) => {
+                  if (!isLocked) onRenameTeam(team.id, e.target.value);
+                }}
+                className={`ios-input w-full min-w-0 min-h-[42px] px-3 py-2 rounded-[12px] text-[14.5px] font-medium text-[var(--fg)] ${
+                  isLocked ? 'cursor-default' : ''
+                }`}
               />
               {canRemove && (
                 <button
@@ -193,31 +203,33 @@ export function TeamsView({
           ))}
         </div>
 
-        <form
-          onSubmit={handleAddSubmit}
-          className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 pt-3 border-t border-[var(--line)]"
-        >
-          <label htmlFor="new-team-input" className="sr-only">
-            New team name
-          </label>
-          <input
-            id="new-team-input"
-            type="text"
-            value={newTeamName}
-            maxLength={40}
-            autoComplete="off"
-            placeholder={`Team ${teams.length + 1}`}
-            onChange={(e) => setNewTeamName(e.target.value)}
-            className="ios-input flex-1 min-w-[160px] min-h-[42px] px-3.5 py-2 rounded-full text-[14.5px] font-medium text-[var(--fg)] placeholder:text-[var(--muted)]"
-          />
-          <button
-            type="submit"
-            className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-5 py-2 rounded-full font-semibold text-[14px] bg-[var(--court)] text-[var(--court-ink)] shadow-sm hover:opacity-92 active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
+        {!isLocked && (
+          <form
+            onSubmit={handleAddSubmit}
+            className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 pt-3 border-t border-[var(--line)]"
           >
-            <Plus className="w-4 h-4" />
-            <span>Add team</span>
-          </button>
-        </form>
+            <label htmlFor="new-team-input" className="sr-only">
+              New team name
+            </label>
+            <input
+              id="new-team-input"
+              type="text"
+              value={newTeamName}
+              maxLength={40}
+              autoComplete="off"
+              placeholder={`Team ${teams.length + 1}`}
+              onChange={(e) => setNewTeamName(e.target.value)}
+              className="ios-input flex-1 min-w-[160px] min-h-[42px] px-3.5 py-2 rounded-full text-[14.5px] font-medium text-[var(--fg)] placeholder:text-[var(--muted)]"
+            />
+            <button
+              type="submit"
+              className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-5 py-2 rounded-full font-semibold text-[14px] bg-[var(--court)] text-[var(--court-ink)] shadow-sm hover:opacity-92 active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add team</span>
+            </button>
+          </form>
+        )}
       </section>
 
       <section className="ios-glass rounded-[24px] p-5 flex flex-col gap-4 min-w-0">
@@ -262,36 +274,40 @@ export function TeamsView({
 
                 <ul className="list-none m-0 p-0 flex flex-col gap-1">
                   {groups[L].map((id) => {
-                    const isBeingDragged = dragged?.teamId === id;
-                    const isSelected = selected?.teamId === id;
-                    const isRowDropTarget = overTeamId === id && dragged?.teamId !== id;
+                    const isBeingDragged = !isLocked && dragged?.teamId === id;
+                    const isSelected = !isLocked && selected?.teamId === id;
+                    const isRowDropTarget = !isLocked && overTeamId === id && dragged?.teamId !== id;
 
                     return (
                       <li
                         key={id}
-                        draggable
-                        tabIndex={0}
-                        onDragStart={(e) => handleTeamDragStart(e, id, L)}
-                        onDragOver={(e) => handleTeamDragOver(e, L, id)}
-                        onDrop={(e) => handleTeamDrop(e, L, id)}
-                        onDragEnd={clearDragState}
-                        onClick={() => handleTeamClick(id, L)}
-                        onKeyDown={(e) => handleTeamKeyDown(e, id, L)}
+                        draggable={!isLocked}
+                        tabIndex={isLocked ? undefined : 0}
+                        onDragStart={!isLocked ? (e) => handleTeamDragStart(e, id, L) : undefined}
+                        onDragOver={!isLocked ? (e) => handleTeamDragOver(e, L, id) : undefined}
+                        onDrop={!isLocked ? (e) => handleTeamDrop(e, L, id) : undefined}
+                        onDragEnd={!isLocked ? clearDragState : undefined}
+                        onClick={!isLocked ? () => handleTeamClick(id, L) : undefined}
+                        onKeyDown={!isLocked ? (e) => handleTeamKeyDown(e, id, L) : undefined}
                         aria-selected={isSelected}
-                        className={`flex items-center gap-2 px-2.5 py-2 rounded-[12px] border transition-all select-none cursor-grab active:cursor-grabbing ${
-                          isBeingDragged ? 'opacity-40 scale-[0.98]' : ''
-                        } ${
+                        className={`flex items-center gap-2 px-2.5 py-2 rounded-[12px] border transition-all select-none ${
+                          isLocked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
+                        } ${isBeingDragged ? 'opacity-40 scale-[0.98]' : ''} ${
                           isSelected
                             ? 'border-[var(--court)] bg-[var(--surface-solid)] shadow-xs font-semibold'
                             : isRowDropTarget
                               ? 'border-[var(--court)] bg-[var(--court-soft)]'
-                              : 'border-transparent hover:bg-[var(--surface)]'
+                              : isLocked
+                                ? 'border-transparent'
+                                : 'border-transparent hover:bg-[var(--surface)]'
                         }`}
                       >
-                        <GripVertical
-                          className="w-3.5 h-3.5 text-[var(--muted)] shrink-0"
-                          aria-hidden="true"
-                        />
+                        {!isLocked && (
+                          <GripVertical
+                            className="w-3.5 h-3.5 text-[var(--muted)] shrink-0"
+                            aria-hidden="true"
+                          />
+                        )}
                         <span className="break-words text-[14px] font-medium text-[var(--fg)] min-w-0 flex-1">
                           {teamMap[id]}
                         </span>
@@ -300,7 +316,7 @@ export function TeamsView({
                   })}
                 </ul>
 
-                {dragged && canMoveHere && (
+                {!isLocked && dragged && canMoveHere && (
                   <div
                     onDragOver={(e) => {
                       e.preventDefault();
@@ -325,7 +341,7 @@ export function TeamsView({
                   </div>
                 )}
 
-                {selected && canMoveHere && (
+                {!isLocked && selected && canMoveHere && (
                   <button
                     type="button"
                     onClick={() => handleMoveIntoGroupClick(L)}
@@ -339,31 +355,33 @@ export function TeamsView({
           })}
         </div>
 
-        <div className="flex flex-wrap gap-2 pt-1">
-          <button
-            type="button"
-            onClick={onDealGroups}
-            className={`ios-pill-btn inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-full text-[13.5px] font-semibold whitespace-nowrap shrink-0 ${
-              armedAction === 'deal'
-                ? '!border-[var(--warn)] text-[var(--warn)]'
-                : 'text-[var(--fg)]'
-            }`}
-          >
-            {armedAction === 'deal' ? 'Confirm: clears all scores' : 'Deal groups by seed'}
-          </button>
+        {!isLocked && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              type="button"
+              onClick={onDealGroups}
+              className={`ios-pill-btn inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-full text-[13.5px] font-semibold whitespace-nowrap shrink-0 ${
+                armedAction === 'deal'
+                  ? '!border-[var(--warn)] text-[var(--warn)]'
+                  : 'text-[var(--fg)]'
+              }`}
+            >
+              {armedAction === 'deal' ? 'Confirm: clears all scores' : 'Deal groups by seed'}
+            </button>
 
-          <button
-            type="button"
-            onClick={onRandomGroups}
-            className={`ios-pill-btn inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-full text-[13.5px] font-semibold whitespace-nowrap shrink-0 ${
-              armedAction === 'rand'
-                ? '!border-[var(--warn)] text-[var(--warn)]'
-                : 'text-[var(--fg)]'
-            }`}
-          >
-            {armedAction === 'rand' ? 'Confirm: clears all scores' : 'Random draw of groups'}
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={onRandomGroups}
+              className={`ios-pill-btn inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-full text-[13.5px] font-semibold whitespace-nowrap shrink-0 ${
+                armedAction === 'rand'
+                  ? '!border-[var(--warn)] text-[var(--warn)]'
+                  : 'text-[var(--fg)]'
+              }`}
+            >
+              {armedAction === 'rand' ? 'Confirm: clears all scores' : 'Random draw of groups'}
+            </button>
+          </div>
+        )}
       </section>
     </div>
   );

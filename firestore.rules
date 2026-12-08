@@ -1,0 +1,169 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Global Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'kingnothing5457@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // --- Validation Blueprints ---
+    function isValidSettings(s) {
+      return s is map
+        && s.keys().hasAll(['courts', 'start', 'len'])
+        && s.keys().hasOnly(['courts', 'start', 'len'])
+        && s.courts is int && s.courts >= 1 && s.courts <= 9
+        && s.start is string && s.start.size() == 5 && s.start.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+        && s.len is int && s.len >= 15 && s.len <= 240;
+    }
+
+    function isValidGroups(g) {
+      return g is map
+        && g.keys().hasAll(['A', 'B', 'C', 'D'])
+        && g.keys().hasOnly(['A', 'B', 'C', 'D'])
+        && g.A is list && g.A.size() >= 2 && g.A.size() <= 16 && g.A[0] is string
+        && g.B is list && g.B.size() >= 2 && g.B.size() <= 16 && g.B[0] is string
+        && g.C is list && g.C.size() >= 2 && g.C.size() <= 16 && g.C[0] is string
+        && g.D is list && g.D.size() >= 2 && g.D.size() <= 16 && g.D[0] is string;
+    }
+
+    function isValidQfSeeds(qs) {
+      return qs is map
+        && qs.keys().hasAll(['QF1', 'QF2', 'QF3', 'QF4'])
+        && qs.keys().hasOnly(['QF1', 'QF2', 'QF3', 'QF4'])
+        && qs.QF1 is list && qs.QF1.size() == 2 && qs.QF1[0] is string && qs.QF1[1] is string
+        && qs.QF2 is list && qs.QF2.size() == 2 && qs.QF2[0] is string && qs.QF2[1] is string
+        && qs.QF3 is list && qs.QF3.size() == 2 && qs.QF3[0] is string && qs.QF3[1] is string
+        && qs.QF4 is list && qs.QF4.size() == 2 && qs.QF4[0] is string && qs.QF4[1] is string;
+    }
+
+    function isValidQfDraw(qd) {
+      return qd is map
+        && qd.keys().hasAll(['QF1', 'QF2', 'QF3', 'QF4'])
+        && qd.keys().hasOnly(['QF1', 'QF2', 'QF3', 'QF4'])
+        && qd.QF1 is list && qd.QF1.size() == 2
+        && qd.QF2 is list && qd.QF2.size() == 2
+        && qd.QF3 is list && qd.QF3.size() == 2
+        && qd.QF4 is list && qd.QF4.size() == 2;
+    }
+
+    function isValidSemiDraw(d) {
+      return d is map
+        && d.keys().hasAll(['SF1', 'SF2'])
+        && d.keys().hasOnly(['SF1', 'SF2'])
+        && d.SF1 is list && d.SF1.size() == 2
+        && d.SF2 is list && d.SF2.size() == 2;
+    }
+
+    function isValidTeamEntry(t) {
+      return t is map
+        && t.keys().hasAll(['id', 'name'])
+        && t.keys().hasOnly(['id', 'name'])
+        && t.id is string && isValidId(t.id) && t.id.size() <= 32
+        && t.name is string && t.name.size() <= 40;
+    }
+
+    function isValidTournament(data) {
+      return data is map
+        && data.keys().hasAll([
+          'name', 'teams', 'groups', 'settings', 'results',
+          'qfSeeds', 'qfDraw', 'draw', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'teams', 'groups', 'settings', 'results',
+          'qfSeeds', 'qfDraw', 'draw', 'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 48
+        && data.teams is list && data.teams.size() >= 8 && data.teams.size() <= 32
+        && isValidTeamEntry(data.teams[0])
+        && isValidGroups(data.groups)
+        && isValidSettings(data.settings)
+        && data.results is map && data.results.size() <= 128
+        && isValidQfSeeds(data.qfSeeds)
+        && isValidQfDraw(data.qfDraw)
+        && isValidSemiDraw(data.draw)
+        && data.updatedBy is string && isValidId(data.updatedBy) && data.updatedBy == request.auth.uid
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data is map
+        && data.keys().hasAll(['role', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['role', 'grantedBy', 'createdAt'])
+        && data.role is string && data.role == 'admin' && data.role.size() <= 16
+        && data.grantedBy is string && isValidId(data.grantedBy) && data.grantedBy == request.auth.uid
+        && data.createdAt is timestamp;
+    }
+
+    // --- Collection: /tournaments/{tournamentId} ---
+    // Public live scoreboard (non-PII): single-document get for 'main' so all devices stay synced in real time.
+    match /tournaments/{tournamentId} {
+      allow get: if isValidId(tournamentId) && tournamentId == 'main';
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(tournamentId)
+        && tournamentId == 'main'
+        && isValidTournament(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(tournamentId)
+        && tournamentId == 'main'
+        && isValidTournament(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'teams', 'groups', 'settings', 'results',
+            'qfSeeds', 'qfDraw', 'draw', 'updatedBy', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isAdmin() && isValidId(tournamentId) && tournamentId == 'main';
+    }
+
+    // --- Collection: /admins/{userId} ---
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isAdmin() || (isVerifiedUser() && request.auth.uid == userId));
+      allow list: if false;
+      allow create: if isAdmin()
+        && isValidId(userId)
+        && isValidAdminRecord(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+  }
+}

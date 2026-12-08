@@ -1,5 +1,5 @@
 import { useState, type DragEvent, type KeyboardEvent } from 'react';
-import { Trophy } from 'lucide-react';
+import { GripVertical, Trophy } from 'lucide-react';
 import type {
   BracketSlotKey,
   ComputedTournament,
@@ -12,9 +12,10 @@ interface BracketViewProps {
   computed: ComputedTournament;
   groups: GroupsMap;
   settings: ScheduleSettings;
-  selectedSlot: { team: string; from: BracketSlotKey } | null;
-  onSelectSlot: (sel: { team: string; from: BracketSlotKey } | null) => void;
-  onPlaceTeam: (team: string, from: BracketSlotKey, to: BracketSlotKey) => void;
+  isLocked: boolean;
+  selectedSlot: { id: string; from: BracketSlotKey } | null;
+  onSelectSlot: (sel: { id: string; from: BracketSlotKey } | null) => void;
+  onPlaceTeam: (itemId: string, from: BracketSlotKey, to: BracketSlotKey) => void;
   onShuffleQfDraw: () => void;
   onShuffleDraw: () => void;
   onResetDraw: () => void;
@@ -25,19 +26,19 @@ interface BracketViewProps {
 type BracketNodeId = 'QF1' | 'QF2' | 'QF3' | 'QF4' | 'SF1' | 'SF2' | 'F' | '3P';
 
 const NODE_LAYOUT: Record<BracketNodeId, [number, number]> = {
-  QF1: [24, 24],
-  QF2: [24, 194],
-  QF3: [24, 365],
-  QF4: [24, 536],
-  SF1: [366, 109],
-  SF2: [366, 450],
-  F: [707, 280],
-  '3P': [707, 417],
+  QF1: [20, 24],
+  QF2: [20, 194],
+  QF3: [20, 365],
+  QF4: [20, 536],
+  SF1: [364, 109],
+  SF2: [364, 450],
+  F: [708, 280],
+  '3P': [708, 417],
 };
 
-const NODE_W = 264;
+const NODE_W = 276;
 const NODE_H = 100;
-const CANVAS_W = 995;
+const CANVAS_W = 1004;
 const CANVAS_H = 660;
 
 const WIRE_CONNECTIONS: [BracketNodeId, BracketNodeId][] = [
@@ -72,6 +73,7 @@ export function BracketView({
   computed,
   groups,
   settings,
+  isLocked,
   selectedSlot,
   onSelectSlot,
   onPlaceTeam,
@@ -81,7 +83,7 @@ export function BracketView({
   onOpenScore,
   onToast,
 }: BracketViewProps) {
-  const [dragData, setDragData] = useState<{ team: string; from: BracketSlotKey } | null>(null);
+  const [dragData, setDragData] = useState<{ id: string; from: BracketSlotKey } | null>(null);
   const [overSlot, setOverSlot] = useState<BracketSlotKey | null>(null);
 
   const { info, sched, teamMap, podium } = computed;
@@ -93,24 +95,25 @@ export function BracketView({
       ? 'Clear that quarter-final’s score before changing its players.'
       : 'Clear that semi-final’s score before changing its players.';
 
-  const handleSlotClick = (slotKey: BracketSlotKey, teamId: string | null, locked: boolean) => {
+  const handleSlotClick = (slotKey: BracketSlotKey, itemId: string | null, locked: boolean) => {
+    if (isLocked) return;
     if (selectedSlot) {
-      if (teamId && selectedSlot.team === teamId && selectedSlot.from === slotKey) {
+      if (itemId && selectedSlot.id === itemId && selectedSlot.from === slotKey) {
         onSelectSlot(null);
         return;
       }
       if (slotRound(selectedSlot.from) === slotRound(slotKey)) {
-        onPlaceTeam(selectedSlot.team, selectedSlot.from, slotKey);
+        onPlaceTeam(selectedSlot.id, selectedSlot.from, slotKey);
         return;
       }
     }
 
-    if (teamId) {
+    if (itemId) {
       if (locked) {
         onToast(lockedMessage(slotKey));
         return;
       }
-      onSelectSlot({ team: teamId, from: slotKey });
+      onSelectSlot({ id: itemId, from: slotKey });
     } else if (selectedSlot) {
       onSelectSlot(null);
     }
@@ -119,12 +122,12 @@ export function BracketView({
   const handleSlotKeyDown = (
     e: KeyboardEvent<HTMLDivElement>,
     slotKey: BracketSlotKey,
-    teamId: string | null,
+    itemId: string | null,
     locked: boolean
   ) => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      handleSlotClick(slotKey, teamId, locked);
+      handleSlotClick(slotKey, itemId, locked);
     } else if (e.key === 'Escape' && selectedSlot) {
       onSelectSlot(null);
     }
@@ -132,13 +135,14 @@ export function BracketView({
 
   const handleDragStart = (
     e: DragEvent<HTMLDivElement>,
-    team: string,
+    id: string,
     from: BracketSlotKey
   ) => {
-    setDragData({ team, from });
+    if (isLocked) return;
+    setDragData({ id, from });
     onSelectSlot(null);
     try {
-      e.dataTransfer.setData('text/plain', JSON.stringify({ team, from }));
+      e.dataTransfer.setData('text/plain', JSON.stringify({ id, from }));
       e.dataTransfer.effectAllowed = 'move';
     } catch {
       // Ignore environments where dataTransfer cannot be set
@@ -150,9 +154,14 @@ export function BracketView({
     slotKey: BracketSlotKey,
     locked: boolean
   ) => {
-    if (!dragData || locked) return;
+    if (isLocked || !dragData || locked) return;
     if (slotRound(dragData.from) !== slotRound(slotKey)) return;
     e.preventDefault();
+    try {
+      e.dataTransfer.dropEffect = 'move';
+    } catch {
+      // Ignore restricted dataTransfer environments
+    }
     if (overSlot !== slotKey) setOverSlot(slotKey);
   };
 
@@ -163,13 +172,27 @@ export function BracketView({
   };
 
   const handleDrop = (e: DragEvent<HTMLDivElement>, to: BracketSlotKey) => {
-    if (!dragData) return;
-    if (slotRound(dragData.from) !== slotRound(to)) return;
+    if (isLocked) return;
     e.preventDefault();
-    const current = dragData;
+    let current = dragData;
+    if (!current) {
+      try {
+        const raw = e.dataTransfer.getData('text/plain');
+        if (raw) {
+          const parsed = JSON.parse(raw) as { id?: string; from?: BracketSlotKey };
+          if (parsed.id && parsed.from) {
+            current = { id: parsed.id, from: parsed.from };
+          }
+        }
+      } catch {
+        // Ignore invalid drag payload
+      }
+    }
     setDragData(null);
     setOverSlot(null);
-    onPlaceTeam(current.team, current.from, to);
+    if (!current) return;
+    if (slotRound(current.from) !== slotRound(to)) return;
+    onPlaceTeam(current.id, current.from, to);
   };
 
   const handleDragEnd = () => {
@@ -185,58 +208,76 @@ export function BracketView({
     const isDraggableStage = kind === 'QF' || kind === 'SF';
     const [left, top] = NODE_LAYOUT[id];
     const sameGroup =
-      isDraggableStage &&
-      Boolean(matchInfo.a && matchInfo.b) &&
-      groupOf(groups, matchInfo.a!) === groupOf(groups, matchInfo.b!);
+      kind === 'QF'
+        ? Boolean(matchInfo.seedA && matchInfo.seedB && matchInfo.seedA[0] === matchInfo.seedB[0])
+        : isDraggableStage &&
+          Boolean(matchInfo.a && matchInfo.b) &&
+          groupOf(groups, matchInfo.a!) === groupOf(groups, matchInfo.b!);
 
     const renderRow = (side: 'a' | 'b') => {
       const teamId = matchInfo[side];
+      const seedCode = kind === 'QF' ? (side === 'a' ? matchInfo.seedA : matchInfo.seedB) : undefined;
+      const itemId = kind === 'QF' ? (seedCode ?? null) : teamId;
       const isWin = Boolean(matchInfo.res && matchInfo.res.winner === side);
       const isLose = Boolean(matchInfo.res && !isWin);
       const slotKey = isDraggableStage
         ? (`${id}.${side === 'a' ? 0 : 1}` as BracketSlotKey)
         : undefined;
       const isSelected = Boolean(
-        slotKey && teamId && selectedSlot?.team === teamId && selectedSlot.from === slotKey
+        slotKey && itemId && selectedSlot?.id === itemId && selectedSlot.from === slotKey
       );
       const isDragging = Boolean(
-        slotKey && teamId && dragData?.team === teamId && dragData.from === slotKey
+        slotKey && itemId && dragData?.id === itemId && dragData.from === slotKey
       );
       const isDragOver = Boolean(slotKey && overSlot === slotKey);
-      const canDrag = Boolean(slotKey && teamId && !locked);
+      const canDrag = Boolean(!isLocked && slotKey && itemId && !locked);
 
       return (
         <div
           key={side}
-          tabIndex={slotKey ? 0 : undefined}
+          tabIndex={!isLocked && slotKey ? 0 : undefined}
           draggable={canDrag}
-          onClick={slotKey ? () => handleSlotClick(slotKey, teamId, locked) : undefined}
+          title={canDrag ? 'Drag to swap quarter-final or semi-final slot' : undefined}
+          onClick={!isLocked && slotKey ? () => handleSlotClick(slotKey, itemId, locked) : undefined}
           onKeyDown={
-            slotKey ? (e) => handleSlotKeyDown(e, slotKey, teamId, locked) : undefined
+            !isLocked && slotKey
+              ? (e) => handleSlotKeyDown(e, slotKey, itemId, locked)
+              : undefined
           }
           onDragStart={
-            canDrag && slotKey && teamId
-              ? (e) => handleDragStart(e, teamId, slotKey)
+            canDrag && slotKey && itemId
+              ? (e) => handleDragStart(e, itemId, slotKey)
               : undefined
           }
           onDragOver={slotKey ? (e) => handleDragOver(e, slotKey, locked) : undefined}
           onDragLeave={slotKey ? (e) => handleDragLeave(e, slotKey) : undefined}
           onDrop={slotKey ? (e) => handleDrop(e, slotKey) : undefined}
           onDragEnd={canDrag ? handleDragEnd : undefined}
-          className={`relative grid grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-2.5 px-2.5 text-[13px] min-w-0 select-none transition-colors ${
+          className={`relative grid ${
+            canDrag
+              ? 'grid-cols-[12px_24px_minmax(0,1fr)_auto] gap-2 px-2'
+              : 'grid-cols-[24px_minmax(0,1fr)_auto] gap-2.5 px-2.5'
+          } items-center text-[13px] min-w-0 select-none transition-colors ${
             side === 'b'
               ? 'before:content-[""] before:absolute before:left-2.5 before:right-2.5 before:top-0 before:border-t before:border-[var(--bk-line)]'
               : ''
-          } ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''} ${
-            isDragOver ? 'bg-[rgba(56,160,255,0.2)]' : ''
+          } ${canDrag ? 'cursor-grab active:cursor-grabbing hover:bg-[rgba(255,255,255,0.055)]' : ''} ${
+            isDragOver ? 'bg-[rgba(56,160,255,0.24)] ring-1 ring-inset ring-[var(--bk-hot)]' : ''
           } ${
             isSelected
-              ? 'outline-[1.5px] outline-[var(--bk-hot)] -outline-offset-2 rounded-[8px]'
+              ? 'outline-[1.5px] outline-[var(--bk-hot)] -outline-offset-2 rounded-[8px] bg-[rgba(56,160,255,0.14)]'
               : ''
           } ${isDragging ? 'opacity-40' : ''}`}
         >
-          <span className="w-[24px] h-[24px] rounded-full bg-[var(--bk-head)] border border-[var(--bk-line)] grid place-items-center font-semibold text-[10.5px] tracking-[0.01em] text-[var(--bk-mut)]">
-            {teamId ? getInitials(teamMap[teamId]) : ''}
+          {canDrag && (
+            <GripVertical
+              className="w-3 h-3 text-[var(--bk-mut)] opacity-75 shrink-0"
+              aria-hidden="true"
+            />
+          )}
+
+          <span className="w-[24px] h-[24px] rounded-full bg-[var(--bk-head)] border border-[var(--bk-line)] grid place-items-center font-semibold text-[10.5px] tracking-[0.01em] text-[var(--bk-mut)] shrink-0">
+            {teamId ? getInitials(teamMap[teamId]) : seedCode ?? ''}
           </span>
 
           <span
@@ -298,8 +339,8 @@ export function BracketView({
 
           <button
             type="button"
-            disabled={!ready}
-            onClick={() => ready && onOpenScore(id)}
+            disabled={!ready || isLocked}
+            onClick={() => ready && !isLocked && onOpenScore(id)}
             aria-label={`${matchInfo.res ? 'Edit' : 'Enter'} score, ${match.label}`}
             className="border-0 border-l border-[var(--bk-line)] bg-transparent text-[var(--bk-mut)] grid place-items-center p-0 enabled:hover:text-[var(--bk-fg)] enabled:hover:bg-[var(--bk-head)] disabled:cursor-default disabled:opacity-35 transition-colors"
           >
@@ -329,7 +370,7 @@ export function BracketView({
 
   return (
     <div className="flex flex-col gap-5 min-w-0">
-      <section className="ios-glass rounded-[24px] p-5">
+      <section className="rounded-[24px] p-5 backdrop-blur-2xl bg-gradient-to-br from-[#DFEEF9] via-[#C8E1F4] to-[#B2D4EE] dark:from-[#1B334B] dark:via-[#15293E] dark:to-[#0F1F30] border border-white/80 dark:border-[#93C5FD]/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_12px_30px_-10px_rgba(74,132,184,0.28)] dark:shadow-[inset_0_1px_0_rgba(186,230,253,0.18),0_14px_34px_-10px_rgba(0,0,0,0.6)]">
         <div className="flex flex-wrap justify-between items-start gap-4">
           <div className="max-w-2xl">
             <h2 className="font-display font-bold text-[22px] tracking-[-0.02em] text-[var(--fg)]">
@@ -342,25 +383,25 @@ export function BracketView({
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="hidden flex-wrap gap-2">
             <button
               type="button"
               onClick={onShuffleQfDraw}
-              className="ios-pill-btn inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-full text-[13.5px] font-semibold text-[var(--fg)] whitespace-nowrap shrink-0"
+              className="hidden ios-pill-btn items-center justify-center min-h-[40px] px-4 py-2 rounded-full text-[13.5px] font-semibold text-[var(--fg)] whitespace-nowrap shrink-0"
             >
               Shuffle quarter-finals
             </button>
             <button
               type="button"
               onClick={onShuffleDraw}
-              className="ios-pill-btn inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-full text-[13.5px] font-semibold text-[var(--fg)] whitespace-nowrap shrink-0"
+              className="hidden ios-pill-btn items-center justify-center min-h-[40px] px-4 py-2 rounded-full text-[13.5px] font-semibold text-[var(--fg)] whitespace-nowrap shrink-0"
             >
               Shuffle semi-finals
             </button>
             <button
               type="button"
               onClick={onResetDraw}
-              className="ios-pill-btn inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-full text-[13.5px] font-semibold text-[var(--fg)] whitespace-nowrap shrink-0"
+              className="hidden ios-pill-btn items-center justify-center min-h-[40px] px-4 py-2 rounded-full text-[13.5px] font-semibold text-[var(--fg)] whitespace-nowrap shrink-0"
             >
               Reset order
             </button>

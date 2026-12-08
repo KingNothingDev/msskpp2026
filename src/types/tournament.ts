@@ -20,6 +20,15 @@ export type QFSlotKey =
 
 export type BracketSlotKey = QFSlotKey | SlotKey;
 
+export type QFSeedCode = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2' | 'D1' | 'D2';
+
+export interface QuarterFinalSeedDraw {
+  QF1: [QFSeedCode, QFSeedCode];
+  QF2: [QFSeedCode, QFSeedCode];
+  QF3: [QFSeedCode, QFSeedCode];
+  QF4: [QFSeedCode, QFSeedCode];
+}
+
 export interface Team {
   id: string;
   name: string;
@@ -59,6 +68,7 @@ export interface TournamentState {
   groups: GroupsMap;
   settings: ScheduleSettings;
   results: Record<string, MatchResult>;
+  qfSeeds: QuarterFinalSeedDraw;
   qfDraw: QuarterFinalDraw;
   draw: SemiFinalDraw;
 }
@@ -116,6 +126,8 @@ export interface MatchInfo {
   res: MatchEval | null;
   la?: string;
   lb?: string;
+  seedA?: QFSeedCode;
+  seedB?: QFSeedCode;
 }
 
 export interface StageCounts {

@@ -1,11 +1,14 @@
 import type { PairScore, TournamentState } from '../types/tournament';
 import {
+  DEFAULT_TOURNAMENT_NAME,
   DOUBLES_PAIR_COUNT,
   GROUPS,
   MIN_TEAMS,
   computeTournament,
+  createDefaultQfSeeds,
   createDefaultState,
   createEmptyQfDraw,
+  isValidQfSeeds,
 } from './tournament';
 
 export const DEMO_LS_KEY = 'baseline-open-demo-v1';
@@ -111,11 +114,12 @@ function parseTournamentSnapshot(raw: string | null): TournamentState | null {
         Array.isArray(s.qfDraw.QF3) &&
         Array.isArray(s.qfDraw.QF4);
       return {
-        name: s.name ?? 'Baseline Open',
+        name: s.name ?? DEFAULT_TOURNAMENT_NAME,
         teams: s.teams,
         groups: s.groups,
         settings: s.settings,
         results: s.results,
+        qfSeeds: isValidQfSeeds(s.qfSeeds) ? s.qfSeeds : createDefaultQfSeeds(),
         qfDraw: validQfDraw ? s.qfDraw! : createEmptyQfDraw(),
         draw: s.draw,
       };

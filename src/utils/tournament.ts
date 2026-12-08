@@ -7,8 +7,10 @@ import type {
   MatchInfo,
   MatchResult,
   PairScore,
+  QFSeedCode,
   QFSlotKey,
   QuarterFinalDraw,
+  QuarterFinalSeedDraw,
   ScheduleData,
   ScheduledMatch,
   SemiFinalDraw,
@@ -21,6 +23,7 @@ import type {
 
 export const LS_KEY = 'baseline-open-v2';
 export const THEME_KEY = 'baseline-open-theme';
+export const DEFAULT_TOURNAMENT_NAME = 'TENIS | MSKPPM 2026';
 export const GROUPS: GroupLetter[] = ['A', 'B', 'C', 'D'];
 export const MIN_TEAMS = 8;
 export const TABS: TabId[] = ['schedule', 'standings', 'bracket', 'teams'];
@@ -36,6 +39,8 @@ export const QF_SLOTS: QFSlotKey[] = [
   'QF4.1',
 ];
 
+export const QF_SEED_CODES: QFSeedCode[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2', 'D1', 'D2'];
+
 export function createEmptyQfDraw(): QuarterFinalDraw {
   return {
     QF1: [null, null],
@@ -43,6 +48,67 @@ export function createEmptyQfDraw(): QuarterFinalDraw {
     QF3: [null, null],
     QF4: [null, null],
   };
+}
+
+export function createDefaultQfSeeds(): QuarterFinalSeedDraw {
+  return {
+    QF1: ['A1', 'B2'],
+    QF2: ['C2', 'D1'],
+    QF3: ['C1', 'D2'],
+    QF4: ['A2', 'B1'],
+  };
+}
+
+export function isValidQfSeeds(seeds: unknown): seeds is QuarterFinalSeedDraw {
+  if (!seeds || typeof seeds !== 'object') return false;
+  const s = seeds as Partial<QuarterFinalSeedDraw>;
+  const qfs = [s.QF1, s.QF2, s.QF3, s.QF4];
+  if (!qfs.every((pair) => Array.isArray(pair) && pair.length === 2)) return false;
+  const flat = qfs.flat();
+  if (flat.length !== QF_SEED_CODES.length) return false;
+  const unique = new Set(flat);
+  return QF_SEED_CODES.every((code) => unique.has(code));
+}
+
+export function parseQfSeed(code: QFSeedCode): {
+  group: GroupLetter;
+  rank: number;
+  label: string;
+} {
+  const group = code[0] as GroupLetter;
+  const rank = code[1] === '2' ? 1 : 0;
+  return {
+    group,
+    rank,
+    label: `${rank ? '2nd' : '1st'} from Group ${group}`,
+  };
+}
+
+export function getQfSeedValue(seeds: QuarterFinalSeedDraw, key: QFSlotKey): QFSeedCode {
+  const [qf, idxStr] = key.split('.') as ['QF1' | 'QF2' | 'QF3' | 'QF4', string];
+  return seeds[qf][Number(idxStr)];
+}
+
+export function swapQfSeedSlots(
+  seeds: QuarterFinalSeedDraw,
+  from: QFSlotKey,
+  to: QFSlotKey
+): QuarterFinalSeedDraw {
+  if (from === to) return seeds;
+  const next: QuarterFinalSeedDraw = {
+    QF1: [seeds.QF1[0], seeds.QF1[1]],
+    QF2: [seeds.QF2[0], seeds.QF2[1]],
+    QF3: [seeds.QF3[0], seeds.QF3[1]],
+    QF4: [seeds.QF4[0], seeds.QF4[1]],
+  };
+  const [fromQf, fromIdxStr] = from.split('.') as ['QF1' | 'QF2' | 'QF3' | 'QF4', string];
+  const [toQf, toIdxStr] = to.split('.') as ['QF1' | 'QF2' | 'QF3' | 'QF4', string];
+  const fromIdx = Number(fromIdxStr);
+  const toIdx = Number(toIdxStr);
+  const tmp = next[fromQf][fromIdx];
+  next[fromQf][fromIdx] = next[toQf][toIdx];
+  next[toQf][toIdx] = tmp;
+  return next;
 }
 
 export const DEFAULT_TEAM_NAMES = [
@@ -207,11 +273,12 @@ export function moveOrSwapGroupTeam(
 export function createDefaultState(): TournamentState {
   const teams = DEFAULT_TEAM_NAMES.map((name, i) => ({ id: `t${i + 1}`, name }));
   return {
-    name: 'Baseline Open',
+    name: DEFAULT_TOURNAMENT_NAME,
     teams,
     groups: dealGroups(teams.map((t) => t.id)),
     settings: { courts: 9, start: '09:00', len: 90 },
     results: {},
+    qfSeeds: createDefaultQfSeeds(),
     qfDraw: createEmptyQfDraw(),
     draw: { SF1: [null, null], SF2: [null, null] },
   };
@@ -241,11 +308,12 @@ export function loadState(): TournamentState {
           Array.isArray(s.qfDraw.QF3) &&
           Array.isArray(s.qfDraw.QF4);
         return {
-          name: s.name ?? 'Baseline Open',
+          name: !s.name || s.name === 'Baseline Open' ? DEFAULT_TOURNAMENT_NAME : s.name,
           teams: s.teams,
           groups: s.groups,
           settings: s.settings,
           results: s.results,
+          qfSeeds: isValidQfSeeds(s.qfSeeds) ? s.qfSeeds : createDefaultQfSeeds(),
           qfDraw: validQfDraw ? s.qfDraw! : createEmptyQfDraw(),
           draw: s.draw,
         };
@@ -486,11 +554,11 @@ export function buildSchedule(state: TournamentState): ScheduleData {
     const la = lastSlot[m.a] === undefined ? -1 : lastSlot[m.a];
     const lb = lastSlot[m.b] === undefined ? -1 : lastSlot[m.b];
     const s = Math.max(la, lb) + 1;
-    const roundLabel = `Group round ${m.round}`;
+    const roundLabel = `Round Robin | Group Round ${m.round}`;
     const used = put(m, s, roundLabel);
     lastSlot[m.a] = used;
     lastSlot[m.b] = used;
-    if (labels[used] !== roundLabel) labels[used] = 'Group stage';
+    if (labels[used] !== roundLabel) labels[used] = 'Round Robin | Group Stage';
   });
 
   let next = slots.length;
@@ -548,83 +616,39 @@ export function computeTournament(state: TournamentState): ComputedTournament {
   const loserOf = (m?: MatchInfo): string | null =>
     m && m.res ? (m.res.winner === 'a' ? m.b : m.a) : null;
 
-  const qfDef: Record<'QF1' | 'QF2' | 'QF3' | 'QF4', [[GroupLetter, number], [GroupLetter, number]]> = {
-    QF1: [
-      ['A', 0],
-      ['B', 1],
-    ],
-    QF2: [
-      ['C', 1],
-      ['D', 0],
-    ],
-    QF3: [
-      ['C', 0],
-      ['D', 1],
-    ],
-    QF4: [
-      ['A', 1],
-      ['B', 0],
-    ],
-  };
-
   const qfKeys = ['QF1', 'QF2', 'QF3', 'QF4'] as const;
-  const defaultQualifiersBySlot: Record<QFSlotKey, string | null> = {
-    'QF1.0': qualifier('A', 0),
-    'QF1.1': qualifier('B', 1),
-    'QF2.0': qualifier('C', 1),
-    'QF2.1': qualifier('D', 0),
-    'QF3.0': qualifier('C', 0),
-    'QF3.1': qualifier('D', 1),
-    'QF4.0': qualifier('A', 1),
-    'QF4.1': qualifier('B', 0),
+  const activeQfSeeds = isValidQfSeeds(state.qfSeeds) ? state.qfSeeds : createDefaultQfSeeds();
+
+  const syncedQfDraw: QuarterFinalDraw = {
+    QF1: [null, null],
+    QF2: [null, null],
+    QF3: [null, null],
+    QF4: [null, null],
   };
 
-  const qfQualifiers = QF_SLOTS.map((k) => defaultQualifiersBySlot[k]).filter((v): v is string =>
-    Boolean(v)
-  );
-
-  const srcQfDraw = state.qfDraw ?? createEmptyQfDraw();
-  let syncedQfDraw: QuarterFinalDraw = {
-    QF1: [srcQfDraw.QF1[0], srcQfDraw.QF1[1]],
-    QF2: [srcQfDraw.QF2[0], srcQfDraw.QF2[1]],
-    QF3: [srcQfDraw.QF3[0], srcQfDraw.QF3[1]],
-    QF4: [srcQfDraw.QF4[0], srcQfDraw.QF4[1]],
-  };
-  let drawChanged = false;
-
-  QF_SLOTS.forEach((slotKey) => {
-    const v = getQfSlotValue(syncedQfDraw, slotKey);
-    if (v && !qfQualifiers.includes(v)) {
-      syncedQfDraw = setQfSlotValue(syncedQfDraw, slotKey, null);
-      drawChanged = true;
-    }
-  });
-
-  QF_SLOTS.forEach((slotKey) => {
-    const teamId = defaultQualifiersBySlot[slotKey];
-    if (teamId && QF_SLOTS.every((k) => getQfSlotValue(syncedQfDraw, k) !== teamId)) {
-      let target: QFSlotKey | undefined = slotKey;
-      if (getQfSlotValue(syncedQfDraw, target)) {
-        target = QF_SLOTS.find((k) => !getQfSlotValue(syncedQfDraw, k));
-      }
-      if (target) {
-        syncedQfDraw = setQfSlotValue(syncedQfDraw, target, teamId);
-        drawChanged = true;
-      }
-    }
-  });
+  const qfQualifiers: string[] = [];
 
   qfKeys.forEach((id) => {
-    const [x, y] = qfDef[id];
-    const [a, b] = syncedQfDraw[id];
+    const [seedA, seedB] = activeQfSeeds[id];
+    const pa = parseQfSeed(seedA);
+    const pb = parseQfSeed(seedB);
+    const a = qualifier(pa.group, pa.rank);
+    const b = qualifier(pb.group, pb.rank);
+    syncedQfDraw[id] = [a, b];
+    if (a) qfQualifiers.push(a);
+    if (b) qfQualifiers.push(b);
     info[id] = {
-      a: a || null,
-      b: b || null,
+      a,
+      b,
       res: a && b ? evalResult(state.results, id, a, b) : null,
-      la: `${x[1] ? '2nd' : '1st'} from Group ${x[0]}`,
-      lb: `${y[1] ? '2nd' : '1st'} from Group ${y[0]}`,
+      la: pa.label,
+      lb: pb.label,
+      seedA,
+      seedB,
     };
   });
+
+  let drawChanged = false;
 
   const qfWinners = qfKeys.map((k) => winnerOf(info[k])).filter((v): v is string => Boolean(v));
 
@@ -824,6 +848,29 @@ export function validateFiveDoublesScore(
     };
   }
   return { ok: true, sets };
+}
+
+export function shuffleQuarterFinalsSeeds(): QuarterFinalSeedDraw {
+  let best = QF_SEED_CODES.slice();
+  for (let k = 0; k < 100; k++) {
+    const candidate = shuffle(QF_SEED_CODES);
+    best = candidate;
+    const pairs: [QFSeedCode, QFSeedCode][] = [
+      [candidate[0], candidate[1]],
+      [candidate[2], candidate[3]],
+      [candidate[4], candidate[5]],
+      [candidate[6], candidate[7]],
+    ];
+    if (pairs.every(([a, b]) => a[0] !== b[0])) {
+      break;
+    }
+  }
+  return {
+    QF1: [best[0], best[1]],
+    QF2: [best[2], best[3]],
+    QF3: [best[4], best[5]],
+    QF4: [best[6], best[7]],
+  };
 }
 
 export function shuffleQuarterFinalsDraw(
