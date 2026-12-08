@@ -19,7 +19,7 @@ import type {
   TournamentState,
 } from '../types/tournament';
 
-export const LS_KEY = 'baseline-open-v1';
+export const LS_KEY = 'baseline-open-v2';
 export const THEME_KEY = 'baseline-open-theme';
 export const GROUPS: GroupLetter[] = ['A', 'B', 'C', 'D'];
 export const MIN_TEAMS = 8;
@@ -46,20 +46,20 @@ export function createEmptyQfDraw(): QuarterFinalDraw {
 }
 
 export const DEFAULT_TEAM_NAMES = [
-  'Net Rushers',
-  'Baseline Kings',
-  'Drop Shots',
-  'Topspin United',
-  'Deuce Court',
-  'Ace Hunters',
-  'Rally Club',
-  'Lob Masters',
-  'Volley Crew',
-  'Slice Society',
-  'Tiebreak TC',
-  'Match Point',
-  'Second Serve',
-  'Love All',
+  'PERLIS',
+  'KEDAH',
+  'PULAU PINANG',
+  'PERAK',
+  'SELANGOR',
+  'WP KL',
+  'N. SEMBILAN',
+  'MELAKA',
+  'JOHOR',
+  'PAHANG',
+  'TERENGGANU',
+  'KELANTAN',
+  'SABAH',
+  'SARAWAK',
 ];
 
 export function targetGroupSizes(totalTeams: number): Record<GroupLetter, number> {

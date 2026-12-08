@@ -1,4 +1,5 @@
 import { useState, type DragEvent, type KeyboardEvent } from 'react';
+import { Trophy } from 'lucide-react';
 import type {
   BracketSlotKey,
   ComputedTournament,
@@ -34,10 +35,10 @@ const NODE_LAYOUT: Record<BracketNodeId, [number, number]> = {
   '3P': [707, 417],
 };
 
-const NODE_W = 256;
-const NODE_H = 96;
-const CANVAS_W = 987;
-const CANVAS_H = 656;
+const NODE_W = 264;
+const NODE_H = 100;
+const CANVAS_W = 995;
+const CANVAS_H = 660;
 
 const WIRE_CONNECTIONS: [BracketNodeId, BracketNodeId][] = [
   ['QF1', 'SF1'],
@@ -222,19 +223,19 @@ export function BracketView({
           onDragLeave={slotKey ? (e) => handleDragLeave(e, slotKey) : undefined}
           onDrop={slotKey ? (e) => handleDrop(e, slotKey) : undefined}
           onDragEnd={canDrag ? handleDragEnd : undefined}
-          className={`relative grid grid-cols-[22px_minmax(0,1fr)_auto] items-center gap-2.5 px-2.5 text-[13px] min-w-0 select-none ${
+          className={`relative grid grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-2.5 px-2.5 text-[13px] min-w-0 select-none transition-colors ${
             side === 'b'
               ? 'before:content-[""] before:absolute before:left-2.5 before:right-2.5 before:top-0 before:border-t before:border-[var(--bk-line)]'
               : ''
           } ${canDrag ? 'cursor-grab active:cursor-grabbing' : ''} ${
-            isDragOver ? 'bg-[rgba(125,178,238,0.18)]' : ''
+            isDragOver ? 'bg-[rgba(56,160,255,0.2)]' : ''
           } ${
             isSelected
-              ? 'outline-[1.5px] outline-[var(--bk-hot)] -outline-offset-2 rounded-[4px]'
+              ? 'outline-[1.5px] outline-[var(--bk-hot)] -outline-offset-2 rounded-[8px]'
               : ''
           } ${isDragging ? 'opacity-40' : ''}`}
         >
-          <span className="w-[22px] h-[22px] rounded-[4px] bg-[var(--bk-head)] border border-[var(--bk-line)] grid place-items-center font-display font-bold text-[11px] tracking-[0.02em] text-[var(--bk-mut)]">
+          <span className="w-[24px] h-[24px] rounded-full bg-[var(--bk-head)] border border-[var(--bk-line)] grid place-items-center font-semibold text-[10.5px] tracking-[0.01em] text-[var(--bk-mut)]">
             {teamId ? getInitials(teamMap[teamId]) : ''}
           </span>
 
@@ -244,13 +245,13 @@ export function BracketView({
                 ? 'font-bold text-[var(--bk-fg)]'
                 : isLose
                   ? 'text-[var(--bk-mut)]'
-                  : 'text-[var(--bk-fg)]'
+                  : 'font-medium text-[var(--bk-fg)]'
             }`}
           >
             {teamId ? (
               <>
                 {teamMap[teamId]}
-                <span className="font-display font-semibold text-[12px] tracking-[0.04em] text-[var(--bk-hot)] ml-1.5">
+                <span className="font-semibold text-[11px] text-[var(--bk-hot)] ml-1.5">
                   {getTeamTag(computed, teamId)}
                 </span>
               </>
@@ -260,8 +261,8 @@ export function BracketView({
           </span>
 
           <span
-            className={`flex gap-1.5 tabular-nums font-semibold text-[13px] ${
-              isWin ? 'text-[var(--bk-fg)]' : 'text-[var(--bk-mut)]'
+            className={`flex gap-1.5 tabular-nums font-bold text-[14px] ${
+              isWin ? 'text-[var(--bk-hot)]' : 'text-[var(--bk-mut)]'
             }`}
           >
             {matchInfo.res && <span>{side === 'a' ? matchInfo.res.sa : matchInfo.res.sb}</span>}
@@ -273,12 +274,18 @@ export function BracketView({
     return (
       <article
         key={id}
-        style={{ left: `${left}px`, top: `${top}px`, width: `${NODE_W}px`, height: `${NODE_H}px` }}
-        className="absolute bg-[var(--bk-card)] border border-[var(--bk-line)] rounded-[6px] flex flex-col"
+        style={{
+          left: `${left}px`,
+          top: `${top}px`,
+          width: `${NODE_W}px`,
+          height: `${NODE_H}px`,
+          boxShadow: 'inset 0 1px 0 var(--bk-rim), 0 10px 26px -8px rgba(0, 0, 0, 0.5)',
+        }}
+        className="absolute bg-[var(--bk-card)] backdrop-blur-xl border border-[var(--bk-line)] rounded-[16px] flex flex-col overflow-hidden"
       >
-        <header className="h-[22px] shrink-0 flex items-center justify-between gap-2 px-3 bg-[var(--bk-head)] border-b border-[var(--bk-line)] rounded-t-[5px] font-display font-semibold text-[12px] tracking-[0.1em] uppercase text-[var(--bk-mut)] whitespace-nowrap">
+        <header className="h-[26px] shrink-0 flex items-center justify-between gap-2 px-3 bg-[var(--bk-head)] border-b border-[var(--bk-line)] text-[11px] font-semibold tracking-[0.01em] text-[var(--bk-mut)] whitespace-nowrap">
           <span>{match.label}</span>
-          <span className="font-sans text-[11px] font-medium tracking-[0.03em] normal-case tabular-nums">
+          <span className="font-medium tabular-nums">
             Court {match.court} · {formatTime(settings.start, settings.len, match.slot)}
           </span>
         </header>
@@ -294,7 +301,7 @@ export function BracketView({
             disabled={!ready}
             onClick={() => ready && onOpenScore(id)}
             aria-label={`${matchInfo.res ? 'Edit' : 'Enter'} score, ${match.label}`}
-            className="border-0 border-l border-[var(--bk-line)] bg-transparent text-[var(--bk-mut)] grid place-items-center rounded-br-[5px] p-0 enabled:hover:text-[var(--bk-fg)] enabled:hover:bg-[var(--bk-head)] disabled:cursor-default disabled:opacity-40 transition-colors"
+            className="border-0 border-l border-[var(--bk-line)] bg-transparent text-[var(--bk-mut)] grid place-items-center p-0 enabled:hover:text-[var(--bk-fg)] enabled:hover:bg-[var(--bk-head)] disabled:cursor-default disabled:opacity-35 transition-colors"
           >
             <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
               <circle cx="7" cy="2.5" r="1.3" fill="currentColor" />
@@ -305,7 +312,7 @@ export function BracketView({
         </div>
 
         {sameGroup && (
-          <span className="absolute top-[calc(100%+6px)] left-0.5 text-[12px] font-semibold text-[var(--bk-warn)] whitespace-nowrap">
+          <span className="absolute top-[calc(100%+6px)] left-2 text-[12px] font-semibold text-[var(--bk-warn)] whitespace-nowrap">
             Same-group rematch
           </span>
         )}
@@ -322,13 +329,13 @@ export function BracketView({
 
   return (
     <div className="flex flex-col gap-5 min-w-0">
-      <section className="bg-[var(--surface)] border border-[var(--line)] rounded-[8px] p-[18px]">
-        <div className="flex flex-wrap justify-between items-start gap-3">
+      <section className="ios-glass rounded-[24px] p-5">
+        <div className="flex flex-wrap justify-between items-start gap-4">
           <div className="max-w-2xl">
-            <h2 className="font-display font-bold text-[24px] uppercase tracking-[0.04em] text-[var(--fg)]">
-              Knockout draw
+            <h2 className="font-display font-bold text-[22px] tracking-[-0.02em] text-[var(--fg)]">
+              Knockout Draw
             </h2>
-            <p className="mt-1 text-[14px] text-[var(--muted)]">
+            <p className="mt-1 text-[13.5px] text-[var(--muted)] leading-relaxed">
               Drag any team onto another slot within the quarter-finals or semi-finals to swap
               matchups before a score is recorded. On touchscreens, tap a team, then tap the target
               slot. Tags show group finish, so A1 is the Group A winner.
@@ -339,29 +346,29 @@ export function BracketView({
             <button
               type="button"
               onClick={onShuffleQfDraw}
-              className="inline-flex items-center justify-center min-h-[40px] px-3.5 py-2 rounded-[6px] font-semibold bg-[var(--surface)] border border-[var(--line)] text-[var(--fg)] hover:border-[var(--court)] transition-colors whitespace-nowrap shrink-0"
+              className="ios-pill-btn inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-full text-[13.5px] font-semibold text-[var(--fg)] whitespace-nowrap shrink-0"
             >
               Shuffle quarter-finals
             </button>
             <button
               type="button"
               onClick={onShuffleDraw}
-              className="inline-flex items-center justify-center min-h-[40px] px-3.5 py-2 rounded-[6px] font-semibold bg-[var(--surface)] border border-[var(--line)] text-[var(--fg)] hover:border-[var(--court)] transition-colors whitespace-nowrap shrink-0"
+              className="ios-pill-btn inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-full text-[13.5px] font-semibold text-[var(--fg)] whitespace-nowrap shrink-0"
             >
               Shuffle semi-finals
             </button>
             <button
               type="button"
               onClick={onResetDraw}
-              className="inline-flex items-center justify-center min-h-[40px] px-3.5 py-2 rounded-[6px] font-semibold bg-[var(--surface)] border border-[var(--line)] text-[var(--fg)] hover:border-[var(--court)] transition-colors whitespace-nowrap shrink-0"
+              className="ios-pill-btn inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-full text-[13.5px] font-semibold text-[var(--fg)] whitespace-nowrap shrink-0"
             >
-              Reset to bracket order
+              Reset order
             </button>
           </div>
         </div>
       </section>
 
-      <div className="bracket-surface overflow-x-auto border border-[var(--line)] rounded-[8px]">
+      <div className="bracket-surface overflow-x-auto border border-[var(--glass-border)] rounded-[26px] shadow-[var(--glass-shadow)]">
         <div
           className="relative mx-auto text-[var(--bk-fg)]"
           style={{ width: `${CANVAS_W}px`, height: `${CANVAS_H}px` }}
@@ -386,7 +393,7 @@ export function BracketView({
                   d={`M${x1} ${y1} C${x1 + k} ${y1} ${x2 - k} ${y2} ${x2} ${y2}`}
                   fill="none"
                   stroke={active ? 'var(--bk-wire-on)' : 'var(--bk-wire)'}
-                  strokeWidth={1.5}
+                  strokeWidth={active ? 2 : 1.5}
                 />
               );
             })}
@@ -402,7 +409,7 @@ export function BracketView({
                     r={3.5}
                     fill="var(--bk-bg)"
                     stroke="var(--bk-wire)"
-                    strokeWidth={1.3}
+                    strokeWidth={1.4}
                   />
                   {!id.startsWith('Q') && (
                     <circle
@@ -411,7 +418,7 @@ export function BracketView({
                       r={3.5}
                       fill="var(--bk-bg)"
                       stroke="var(--bk-wire)"
-                      strokeWidth={1.3}
+                      strokeWidth={1.4}
                     />
                   )}
                 </g>
@@ -431,23 +438,34 @@ export function BracketView({
       </div>
 
       {(podium.first || podium.third) && (
-        <section className="bg-[var(--surface)] border border-[var(--line)] rounded-[8px] p-3.5 flex flex-col gap-2 max-w-[420px]">
+        <section className="ios-glass rounded-[24px] p-4 flex flex-col gap-3 max-w-[420px]">
           {podium.first && (
-            <div className="bg-[var(--ball)] text-[var(--ball-ink)] rounded-[6px] px-3 py-2.5 font-display font-bold text-[24px] uppercase tracking-[0.04em] break-words">
-              <small className="block text-[14px] tracking-[0.08em]">Champions</small>
-              {teamMap[podium.first]}
+            <div className="rounded-[18px] px-4 py-3.5 bg-[var(--ball)] text-[var(--ball-ink)] flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-black/10 grid place-items-center shrink-0">
+                <Trophy className="w-5 h-5" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <span className="block text-[12px] font-semibold uppercase tracking-[0.06em] opacity-75">
+                  Champions
+                </span>
+                <span className="font-display font-bold text-[22px] tracking-[-0.02em] leading-tight break-words">
+                  {teamMap[podium.first]}
+                </span>
+              </div>
             </div>
           )}
 
-          <ol className="m-0 p-0 list-none flex flex-col gap-1.5">
+          <ol className="m-0 p-0 list-none flex flex-col divide-y divide-[var(--line)]">
             {podiumRows
               .filter((row): row is [string, string] => Boolean(row[0]))
               .map(([teamId, pos]) => (
-                <li key={pos} className="flex gap-2.5 items-baseline">
-                  <span className="font-display font-bold text-[20px] w-[30px] text-[var(--fg)] tabular-nums">
+                <li key={pos} className="flex gap-3 items-baseline py-2 px-1">
+                  <span className="font-display font-bold text-[15px] w-[32px] text-[var(--muted)] tabular-nums">
                     {pos}
                   </span>
-                  <span className="text-[var(--fg)]">{teamMap[teamId]}</span>
+                  <span className="font-semibold text-[15px] text-[var(--fg)]">
+                    {teamMap[teamId]}
+                  </span>
                 </li>
               ))}
           </ol>

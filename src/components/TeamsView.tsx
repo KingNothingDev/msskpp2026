@@ -149,23 +149,23 @@ export function TeamsView({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 min-w-0">
-      <section className="bg-[var(--surface)] border border-[var(--line)] rounded-[8px] p-[18px] flex flex-col gap-3.5 min-w-0">
+      <section className="ios-glass rounded-[24px] p-5 flex flex-col gap-4 min-w-0">
         <div>
-          <h2 className="font-display font-bold text-[24px] uppercase tracking-[0.04em] text-[var(--fg)]">
+          <h2 className="font-display font-bold text-[22px] tracking-[-0.02em] text-[var(--fg)]">
             Teams
           </h2>
-          <p className="mt-1 text-[14px] text-[var(--muted)]">
+          <p className="mt-1 text-[13.5px] text-[var(--muted)]">
             Listed in seed order. Rename any team and it updates everywhere. Add a new team below to
             place it into the smallest group.
           </p>
         </div>
 
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2.5">
           {teams.map((team, idx) => (
             <div key={team.id} className="flex items-center gap-2 min-w-0">
               <label
                 htmlFor={`tn-${team.id}`}
-                className="font-display font-semibold text-[17px] w-6 text-right text-[var(--muted)] tabular-nums shrink-0"
+                className="text-[13px] font-semibold w-5 text-right text-[var(--muted)] tabular-nums shrink-0"
               >
                 {idx + 1}
               </label>
@@ -176,7 +176,7 @@ export function TeamsView({
                 maxLength={40}
                 autoComplete="off"
                 onChange={(e) => onRenameTeam(team.id, e.target.value)}
-                className="w-full min-w-0 min-h-[40px] px-2.5 py-2 rounded-[6px] bg-[var(--bg)] border border-[var(--line)] text-[var(--fg)] focus:border-[var(--court)]"
+                className="ios-input w-full min-w-0 min-h-[42px] px-3 py-2 rounded-[12px] text-[14.5px] font-medium text-[var(--fg)]"
               />
               {canRemove && (
                 <button
@@ -184,7 +184,7 @@ export function TeamsView({
                   onClick={() => onRemoveTeam(team.id)}
                   aria-label={`Remove ${team.name || `Team ${idx + 1}`}`}
                   title="Remove team"
-                  className="shrink-0 w-9 h-10 grid place-items-center rounded-[6px] border border-transparent text-[var(--muted)] hover:text-[var(--warn)] hover:border-[var(--line)] hover:bg-[var(--bg)] transition-colors"
+                  className="shrink-0 w-9 h-9 grid place-items-center rounded-full text-[var(--muted)] hover:text-[var(--danger)] hover:bg-[var(--input-bg)] active:scale-95 transition-all"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -195,7 +195,7 @@ export function TeamsView({
 
         <form
           onSubmit={handleAddSubmit}
-          className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-2 border-t border-[var(--line)]"
+          className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 pt-3 border-t border-[var(--line)]"
         >
           <label htmlFor="new-team-input" className="sr-only">
             New team name
@@ -208,11 +208,11 @@ export function TeamsView({
             autoComplete="off"
             placeholder={`Team ${teams.length + 1}`}
             onChange={(e) => setNewTeamName(e.target.value)}
-            className="flex-1 min-w-[160px] min-h-[40px] px-2.5 py-2 rounded-[6px] bg-[var(--bg)] border border-[var(--line)] text-[var(--fg)] placeholder:text-[var(--muted)] focus:border-[var(--court)]"
+            className="ios-input flex-1 min-w-[160px] min-h-[42px] px-3.5 py-2 rounded-full text-[14.5px] font-medium text-[var(--fg)] placeholder:text-[var(--muted)]"
           />
           <button
             type="submit"
-            className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-[6px] font-semibold bg-[var(--court)] text-[var(--court-ink)] border border-[var(--court)] hover:opacity-92 transition-opacity whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-5 py-2 rounded-full font-semibold text-[14px] bg-[var(--court)] text-[var(--court-ink)] shadow-sm hover:opacity-92 active:scale-[0.97] transition-all whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
             <span>Add team</span>
@@ -220,12 +220,12 @@ export function TeamsView({
         </form>
       </section>
 
-      <section className="bg-[var(--surface)] border border-[var(--line)] rounded-[8px] p-[18px] flex flex-col gap-3.5 min-w-0">
+      <section className="ios-glass rounded-[24px] p-5 flex flex-col gap-4 min-w-0">
         <div>
-          <h2 className="font-display font-bold text-[24px] uppercase tracking-[0.04em] text-[var(--fg)]">
+          <h2 className="font-display font-bold text-[22px] tracking-[-0.02em] text-[var(--fg)]">
             Groups
           </h2>
-          <p className="mt-1 text-[14px] text-[var(--muted)]">
+          <p className="mt-1 text-[13.5px] text-[var(--muted)]">
             {describeGroupSizes(groups)} Drag teams onto another group to move them, or onto a team
             to swap. On touchscreens, tap a team then tap its destination.
           </p>
@@ -233,9 +233,11 @@ export function TeamsView({
 
         <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
           {GROUPS.map((L) => {
-            const isGroupDropTarget = overGroup === L && overTeamId === null && dragged?.fromGroup !== L;
-            const canMoveHere =
-              Boolean(activeMover && activeMover.fromGroup !== L && groups[activeMover.fromGroup].length > 2);
+            const isGroupDropTarget =
+              overGroup === L && overTeamId === null && dragged?.fromGroup !== L;
+            const canMoveHere = Boolean(
+              activeMover && activeMover.fromGroup !== L && groups[activeMover.fromGroup].length > 2
+            );
 
             return (
               <div
@@ -243,17 +245,17 @@ export function TeamsView({
                 onDragOver={(e) => handleGroupDragOver(e, L)}
                 onDragLeave={(e) => handleGroupDragLeave(e, L)}
                 onDrop={(e) => handleGroupDrop(e, L)}
-                className={`border rounded-[6px] p-3 min-w-0 flex flex-col gap-1.5 transition-colors ${
+                className={`rounded-[18px] p-3.5 min-w-0 flex flex-col gap-2 border transition-colors ${
                   isGroupDropTarget
-                    ? 'border-[var(--court)] bg-[var(--surface-alt)]'
-                    : 'border-[var(--line)]'
+                    ? 'border-[var(--court)] bg-[var(--court-soft)]'
+                    : 'border-[var(--line)] bg-[var(--input-bg)]'
                 }`}
               >
-                <div className="flex items-baseline justify-between gap-2 mb-0.5">
-                  <h3 className="font-display font-bold text-[19px] uppercase tracking-[0.05em] text-[var(--fg)]">
+                <div className="flex items-baseline justify-between gap-2 px-0.5">
+                  <h3 className="font-display font-bold text-[16px] tracking-[-0.015em] text-[var(--fg)]">
                     Group {L}
                   </h3>
-                  <span className="text-[12px] text-[var(--muted)] tabular-nums">
+                  <span className="text-[12px] font-medium text-[var(--muted)] tabular-nums">
                     {groups[L].length} teams
                   </span>
                 </div>
@@ -276,21 +278,21 @@ export function TeamsView({
                         onClick={() => handleTeamClick(id, L)}
                         onKeyDown={(e) => handleTeamKeyDown(e, id, L)}
                         aria-selected={isSelected}
-                        className={`flex items-center gap-1.5 px-2 py-1.5 -mx-1 rounded-[5px] border transition-colors select-none cursor-grab active:cursor-grabbing ${
-                          isBeingDragged ? 'opacity-40' : ''
+                        className={`flex items-center gap-2 px-2.5 py-2 rounded-[12px] border transition-all select-none cursor-grab active:cursor-grabbing ${
+                          isBeingDragged ? 'opacity-40 scale-[0.98]' : ''
                         } ${
                           isSelected
-                            ? 'border-[var(--court)] bg-[var(--surface-alt)] font-semibold'
+                            ? 'border-[var(--court)] bg-[var(--surface-solid)] shadow-xs font-semibold'
                             : isRowDropTarget
-                              ? 'border-[var(--court)] bg-[var(--surface-alt)]'
-                              : 'border-transparent hover:bg-[var(--bg)] hover:border-[var(--line)]'
+                              ? 'border-[var(--court)] bg-[var(--court-soft)]'
+                              : 'border-transparent hover:bg-[var(--surface)]'
                         }`}
                       >
                         <GripVertical
                           className="w-3.5 h-3.5 text-[var(--muted)] shrink-0"
                           aria-hidden="true"
                         />
-                        <span className="break-words text-[var(--fg)] min-w-0 flex-1">
+                        <span className="break-words text-[14px] font-medium text-[var(--fg)] min-w-0 flex-1">
                           {teamMap[id]}
                         </span>
                       </li>
@@ -313,9 +315,9 @@ export function TeamsView({
                       clearDragState();
                       if (fromGroup !== L) onMoveGroupTeam(teamId, L);
                     }}
-                    className={`mt-1 w-full py-1.5 px-2 text-center text-[13px] font-semibold rounded-[5px] border border-dashed transition-colors ${
+                    className={`mt-1 w-full py-2 px-2.5 text-center text-[12.5px] font-semibold rounded-[12px] border border-dashed transition-colors ${
                       isGroupDropTarget
-                        ? 'border-[var(--court)] bg-[var(--bg)] text-[var(--court)]'
+                        ? 'border-[var(--court)] bg-[var(--surface-solid)] text-[var(--court)]'
                         : 'border-[var(--line)] text-[var(--muted)]'
                     }`}
                   >
@@ -327,7 +329,7 @@ export function TeamsView({
                   <button
                     type="button"
                     onClick={() => handleMoveIntoGroupClick(L)}
-                    className="mt-1 w-full py-1.5 px-2 text-[13px] font-semibold rounded-[5px] border border-dashed border-[var(--court)] text-[var(--court)] hover:bg-[var(--bg)] transition-colors"
+                    className="mt-1 w-full py-2 px-2.5 text-[13px] font-semibold rounded-[12px] border border-dashed border-[var(--court)] text-[var(--court)] hover:bg-[var(--surface-solid)] transition-colors"
                   >
                     Move to Group {L}
                   </button>
@@ -341,10 +343,10 @@ export function TeamsView({
           <button
             type="button"
             onClick={onDealGroups}
-            className={`inline-flex items-center justify-center min-h-[40px] px-3.5 py-2 rounded-[6px] font-semibold bg-[var(--surface)] border transition-colors whitespace-nowrap shrink-0 ${
+            className={`ios-pill-btn inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-full text-[13.5px] font-semibold whitespace-nowrap shrink-0 ${
               armedAction === 'deal'
-                ? 'border-[var(--warn)] text-[var(--warn)]'
-                : 'border-[var(--line)] text-[var(--fg)] hover:border-[var(--court)]'
+                ? '!border-[var(--warn)] text-[var(--warn)]'
+                : 'text-[var(--fg)]'
             }`}
           >
             {armedAction === 'deal' ? 'Confirm: clears all scores' : 'Deal groups by seed'}
@@ -353,10 +355,10 @@ export function TeamsView({
           <button
             type="button"
             onClick={onRandomGroups}
-            className={`inline-flex items-center justify-center min-h-[40px] px-3.5 py-2 rounded-[6px] font-semibold bg-[var(--surface)] border transition-colors whitespace-nowrap shrink-0 ${
+            className={`ios-pill-btn inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-full text-[13.5px] font-semibold whitespace-nowrap shrink-0 ${
               armedAction === 'rand'
-                ? 'border-[var(--warn)] text-[var(--warn)]'
-                : 'border-[var(--line)] text-[var(--fg)] hover:border-[var(--court)]'
+                ? '!border-[var(--warn)] text-[var(--warn)]'
+                : 'text-[var(--fg)]'
             }`}
           >
             {armedAction === 'rand' ? 'Confirm: clears all scores' : 'Random draw of groups'}

@@ -2,41 +2,61 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-display: "Barlow Condensed", "Arial Narrow", Arial, sans-serif;
-  --font-sans: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Plus Jakarta Sans", system-ui, sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Plus Jakarta Sans", system-ui, sans-serif;
 }
 
 :root {
-  --bg: #edf1f4;
-  --surface: #ffffff;
-  --surface-alt: #e4eaf0;
-  --fg: #122033;
-  --muted: #566678;
-  --line: #cad4de;
-  --court: #1d4e89;
+  --bg: #eff2f7;
+  --bg-accent-1: rgba(0, 122, 255, 0.085);
+  --bg-accent-2: rgba(52, 199, 89, 0.065);
+  --surface: rgba(255, 255, 255, 0.72);
+  --surface-solid: #ffffff;
+  --surface-alt: rgba(120, 130, 150, 0.1);
+  --surface-hover: rgba(255, 255, 255, 0.9);
+  --input-bg: rgba(118, 118, 128, 0.09);
+  --fg: #111827;
+  --muted: #5b6576;
+  --line: rgba(15, 23, 42, 0.09);
+  --glass-border: rgba(255, 255, 255, 0.78);
+  --glass-rim: rgba(255, 255, 255, 0.92);
+  --glass-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.09), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --glass-shadow-hover: 0 16px 36px -12px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --court: #007aff;
+  --court-soft: rgba(0, 122, 255, 0.11);
   --court-ink: #ffffff;
-  --ball: #d7e64b;
-  --ball-ink: #2b3300;
-  --good: #1b7f4f;
-  --warn: #9a5b05;
-  --shadow: rgba(18, 32, 51, 0.14);
+  --ball: #d7e849;
+  --ball-ink: #222a00;
+  --good: #1f8a4c;
+  --warn: #d97706;
+  --danger: #ff3b30;
   color-scheme: light;
 }
 
 .dark {
-  --bg: #0d1520;
-  --surface: #152130;
-  --surface-alt: #1d2c3f;
-  --fg: #e7eef5;
-  --muted: #93a4b7;
-  --line: #2b3d52;
-  --court: #7db2ee;
-  --court-ink: #08192c;
-  --ball: #d7e64b;
-  --ball-ink: #2b3300;
-  --good: #5fd39a;
-  --warn: #f0b45e;
-  --shadow: rgba(0, 0, 0, 0.45);
+  --bg: #070b12;
+  --bg-accent-1: rgba(10, 132, 255, 0.14);
+  --bg-accent-2: rgba(48, 209, 88, 0.08);
+  --surface: rgba(26, 33, 46, 0.68);
+  --surface-solid: #161d29;
+  --surface-alt: rgba(255, 255, 255, 0.075);
+  --surface-hover: rgba(36, 46, 64, 0.82);
+  --input-bg: rgba(255, 255, 255, 0.075);
+  --fg: #f3f6fb;
+  --muted: #94a3b8;
+  --line: rgba(255, 255, 255, 0.1);
+  --glass-border: rgba(255, 255, 255, 0.13);
+  --glass-rim: rgba(255, 255, 255, 0.16);
+  --glass-shadow: 0 14px 36px -10px rgba(0, 0, 0, 0.55), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --glass-shadow-hover: 0 20px 44px -10px rgba(0, 0, 0, 0.68), 0 2px 8px rgba(0, 0, 0, 0.4);
+  --court: #0a84ff;
+  --court-soft: rgba(10, 132, 255, 0.18);
+  --court-ink: #ffffff;
+  --ball: #d7e849;
+  --ball-ink: #1f2700;
+  --good: #30d158;
+  --warn: #ff9f0a;
+  --danger: #ff453a;
   color-scheme: dark;
 }
 
@@ -46,11 +66,17 @@
     color: var(--fg);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   body {
     margin: 0;
+    min-height: 100vh;
     background-color: var(--bg);
+    background-image:
+      radial-gradient(ellipse 75% 48% at 15% -5%, var(--bg-accent-1), transparent 70%),
+      radial-gradient(ellipse 65% 44% at 88% 0%, var(--bg-accent-2), transparent 68%);
+    background-attachment: fixed;
     color: var(--fg);
     font-size: 15px;
     line-height: 1.45;
@@ -61,24 +87,137 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--court);
+    outline: 2.5px solid var(--court);
     outline-offset: 2px;
   }
 }
 
+.ios-glass {
+  background: var(--surface);
+  backdrop-filter: blur(26px) saturate(185%);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-rim),
+    var(--glass-shadow);
+}
+
+.ios-glass-interactive {
+  background: var(--surface);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-rim),
+    var(--glass-shadow);
+  transition:
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ios-glass-interactive:hover:not(:disabled) {
+  background: var(--surface-hover);
+  box-shadow:
+    inset 0 1px 0 var(--glass-rim),
+    var(--glass-shadow-hover);
+}
+
+.ios-glass-interactive:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+.ios-pill-btn {
+  background: var(--surface);
+  backdrop-filter: blur(20px) saturate(175%);
+  -webkit-backdrop-filter: blur(20px) saturate(175%);
+  border: 1px solid var(--glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--glass-rim),
+    0 4px 14px -4px rgba(15, 23, 42, 0.08);
+  transition:
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.ios-pill-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.ios-pill-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.ios-dock {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(32px) saturate(210%);
+  -webkit-backdrop-filter: blur(32px) saturate(210%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 12px 36px -8px rgba(15, 23, 42, 0.16),
+    0 2px 6px rgba(15, 23, 42, 0.06);
+}
+
+.dark .ios-dock {
+  background: rgba(22, 28, 40, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    0 18px 44px -8px rgba(0, 0, 0, 0.65),
+    0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.ios-input {
+  background: var(--input-bg);
+  border: 1px solid transparent;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.ios-input:hover {
+  border-color: var(--line);
+}
+
+.ios-input:focus {
+  outline: none;
+  background: var(--surface-solid);
+  border-color: var(--court);
+  box-shadow: 0 0 0 3.5px var(--court-soft);
+}
+
 .bracket-surface {
-  --bk-bg: #141413;
-  --bk-dot: #2c2c2a;
-  --bk-card: #1d1d1c;
-  --bk-head: #262625;
-  --bk-line: #393937;
-  --bk-fg: #ecece9;
-  --bk-mut: #8e8e8a;
-  --bk-wire: #85857f;
-  --bk-wire-on: #e6e6e1;
-  --bk-hot: #7db2ee;
-  --bk-warn: #f0b45e;
+  --bk-bg: #0c121c;
+  --bk-dot: rgba(148, 163, 184, 0.18);
+  --bk-card: rgba(28, 36, 50, 0.82);
+  --bk-head: rgba(255, 255, 255, 0.055);
+  --bk-line: rgba(255, 255, 255, 0.11);
+  --bk-rim: rgba(255, 255, 255, 0.14);
+  --bk-fg: #f3f6fb;
+  --bk-mut: #8e9bb0;
+  --bk-wire: rgba(148, 163, 184, 0.35);
+  --bk-wire-on: #38a0ff;
+  --bk-hot: #5eb3ff;
+  --bk-warn: #ff9f0a;
   background-color: var(--bk-bg);
-  background-image: radial-gradient(var(--bk-dot) 1px, transparent 1px);
-  background-size: 16px 16px;
+  background-image:
+    radial-gradient(ellipse 70% 50% at 50% 0%, rgba(10, 132, 255, 0.14), transparent 65%),
+    radial-gradient(var(--bk-dot) 1px, transparent 1px);
+  background-size: 100% 100%, 18px 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ios-glass-interactive,
+  .ios-pill-btn {
+    transition: none;
+  }
+  .ios-glass-interactive:active:not(:disabled),
+  .ios-pill-btn:active:not(:disabled) {
+    transform: none;
+  }
 }

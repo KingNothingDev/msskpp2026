@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { X } from 'lucide-react';
 import type { MatchInfo, PairScore, ScheduledMatch } from '../types/tournament';
 import { DOUBLES_PAIR_COUNT, validateFiveDoublesScore } from '../utils/tournament';
 
@@ -84,7 +85,7 @@ export function ScoreDialog({
 
   return (
     <div
-      className="fixed inset-0 bg-[rgba(8,14,22,0.6)] flex items-center justify-center z-50 p-4"
+      className="fixed inset-0 bg-black/45 backdrop-blur-md flex items-end sm:items-center justify-center z-50 sm:p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -95,33 +96,45 @@ export function ScoreDialog({
         aria-modal="true"
         aria-labelledby="dlgTitle"
         noValidate
-        className="bg-[var(--surface)] border border-[var(--line)] rounded-[10px] w-full max-w-[460px] max-h-full overflow-auto p-5 flex flex-col gap-3.5"
+        className="ios-glass w-full max-w-[480px] max-h-[92vh] overflow-auto rounded-t-[28px] sm:rounded-[28px] p-5 sm:p-6 flex flex-col gap-4"
       >
-        <div>
-          <h2
-            id="dlgTitle"
-            className="font-display font-bold text-[24px] uppercase tracking-[0.04em] text-[var(--fg)]"
+        <div className="sm:hidden w-10 h-1.5 rounded-full bg-[var(--line)] mx-auto -mt-1 mb-0.5" />
+
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2
+              id="dlgTitle"
+              className="font-display font-bold text-[22px] tracking-[-0.02em] text-[var(--fg)]"
+            >
+              {match.label}
+            </h2>
+            <p className="mt-0.5 text-[13px] font-medium text-[var(--muted)] tabular-nums">
+              Court {match.court} · {timeLabel} · 5 doubles pairs (8-game pro set)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close score dialog"
+            className="w-9 h-9 rounded-full bg-[var(--input-bg)] text-[var(--muted)] hover:text-[var(--fg)] grid place-items-center shrink-0 active:scale-95 transition-all"
           >
-            {match.label}
-          </h2>
-          <p className="text-[14px] text-[var(--muted)] tabular-nums">
-            Court {match.court} · {timeLabel} · 5 doubles pairs · 8-game pro set
-          </p>
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
-        <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-[6px] bg-[var(--bg)] border border-[var(--line)] tabular-nums">
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-[18px] bg-[var(--input-bg)] tabular-nums">
           <span
-            className={`text-[14px] truncate ${
+            className={`text-[14.5px] truncate ${
               liveTally.a >= 3 ? 'font-bold text-[var(--fg)]' : 'font-semibold text-[var(--muted)]'
             }`}
           >
             {teamAName}
           </span>
-          <span className="font-display font-bold text-[22px] leading-none text-[var(--fg)] shrink-0">
+          <span className="font-display font-bold text-[24px] tracking-[-0.02em] leading-none text-[var(--fg)] shrink-0">
             {liveTally.a} – {liveTally.b}
           </span>
           <span
-            className={`text-[14px] truncate text-right ${
+            className={`text-[14.5px] truncate text-right ${
               liveTally.b >= 3 ? 'font-bold text-[var(--fg)]' : 'font-semibold text-[var(--muted)]'
             }`}
           >
@@ -129,12 +142,12 @@ export function ScoreDialog({
           </span>
         </div>
 
-        <div className="grid grid-cols-[auto_1fr_1fr] gap-x-2.5 gap-y-2 items-center">
+        <div className="grid grid-cols-[auto_1fr_1fr] gap-x-2.5 gap-y-2.5 items-center">
           <span />
-          <span className="font-semibold text-[14px] break-words text-[var(--fg)]">
+          <span className="font-semibold text-[13px] break-words text-[var(--muted)] text-center">
             {teamAName}
           </span>
-          <span className="font-semibold text-[14px] break-words text-[var(--fg)]">
+          <span className="font-semibold text-[13px] break-words text-[var(--muted)] text-center">
             {teamBName}
           </span>
 
@@ -142,7 +155,7 @@ export function ScoreDialog({
             <div key={k} className="contents">
               <label
                 htmlFor={`d${k}a`}
-                className="font-display font-semibold text-[17px] uppercase tracking-[0.05em] text-[var(--muted)] whitespace-nowrap"
+                className="text-[14px] font-semibold text-[var(--muted)] whitespace-nowrap pr-1"
               >
                 Doubles {k + 1}
               </label>
@@ -156,7 +169,7 @@ export function ScoreDialog({
                 value={values[k][0]}
                 onChange={(e) => updateCell(k, 0, e.target.value)}
                 aria-label={`Doubles ${k + 1} games, ${teamAName}`}
-                className="w-full min-w-0 min-h-[40px] px-2.5 py-2 rounded-[6px] bg-[var(--bg)] border border-[var(--line)] text-[var(--fg)] text-center tabular-nums"
+                className="ios-input w-full min-w-0 min-h-[44px] px-3 py-2 rounded-[14px] text-[16px] font-semibold text-[var(--fg)] text-center tabular-nums"
               />
               <input
                 id={`d${k}b`}
@@ -167,27 +180,29 @@ export function ScoreDialog({
                 value={values[k][1]}
                 onChange={(e) => updateCell(k, 1, e.target.value)}
                 aria-label={`Doubles ${k + 1} games, ${teamBName}`}
-                className="w-full min-w-0 min-h-[40px] px-2.5 py-2 rounded-[6px] bg-[var(--bg)] border border-[var(--line)] text-[var(--fg)] text-center tabular-nums"
+                className="ios-input w-full min-w-0 min-h-[44px] px-3 py-2 rounded-[14px] text-[16px] font-semibold text-[var(--fg)] text-center tabular-nums"
               />
             </div>
           ))}
         </div>
 
-        <p className="text-[14px] text-[var(--muted)]">
+        <p className="text-[13px] text-[var(--muted)] leading-relaxed">
           Enter 8-game pro set scores for each doubles pair. First team to win 3 of 5 pairs wins
           the match (remaining pairs may be left blank once clinched).
         </p>
 
-        <p role="alert" className="text-[14px] font-semibold text-[var(--warn)] min-h-[1.4em]">
-          {error}
-        </p>
+        {error && (
+          <p role="alert" className="text-[13.5px] font-semibold text-[var(--warn)]">
+            {error}
+          </p>
+        )}
 
-        <div className="flex flex-wrap gap-2 justify-end">
+        <div className="flex flex-wrap gap-2 justify-end pt-1">
           {info.res && (
             <button
               type="button"
               onClick={() => onClear(match.id)}
-              className="mr-auto inline-flex items-center justify-center min-h-[40px] px-3.5 py-2 rounded-[6px] font-semibold bg-[var(--surface)] border border-[var(--line)] text-[var(--fg)] hover:border-[var(--court)] transition-colors whitespace-nowrap"
+              className="mr-auto ios-pill-btn inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-full text-[14px] font-semibold text-[var(--danger)] whitespace-nowrap"
             >
               Clear score
             </button>
@@ -195,13 +210,13 @@ export function ScoreDialog({
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center justify-center min-h-[40px] px-3.5 py-2 rounded-[6px] font-semibold bg-[var(--surface)] border border-[var(--line)] text-[var(--fg)] hover:border-[var(--court)] transition-colors whitespace-nowrap"
+            className="ios-pill-btn inline-flex items-center justify-center min-h-[44px] px-4 py-2 rounded-full text-[14px] font-semibold text-[var(--fg)] whitespace-nowrap"
           >
             Cancel
           </button>
           <button
             type="submit"
-            className="inline-flex items-center justify-center min-h-[40px] px-4 py-2 rounded-[6px] font-semibold bg-[var(--court)] text-[var(--court-ink)] border border-[var(--court)] hover:opacity-92 transition-opacity whitespace-nowrap"
+            className="inline-flex items-center justify-center min-h-[44px] px-5 py-2 rounded-full text-[14px] font-semibold bg-[var(--court)] text-[var(--court-ink)] shadow-sm hover:opacity-92 active:scale-[0.97] transition-all whitespace-nowrap"
           >
             Save score
           </button>

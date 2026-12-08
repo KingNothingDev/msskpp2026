@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Calendar, GitBranch, Trophy, Users } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { BracketView } from './components/BracketView';
 import { Header } from './components/Header';
 import { ScheduleView } from './components/ScheduleView';
@@ -61,11 +63,11 @@ function getInitialDark(): boolean {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
 }
 
-const TAB_LABELS: { id: TabId; label: string }[] = [
-  { id: 'schedule', label: 'Schedule' },
-  { id: 'standings', label: 'Standings' },
-  { id: 'bracket', label: 'Bracket' },
-  { id: 'teams', label: 'Teams' },
+const TAB_ITEMS: { id: TabId; label: string; Icon: typeof Calendar }[] = [
+  { id: 'schedule', label: 'Schedule', Icon: Calendar },
+  { id: 'standings', label: 'Standings', Icon: Trophy },
+  { id: 'bracket', label: 'Bracket', Icon: GitBranch },
+  { id: 'teams', label: 'Teams', Icon: Users },
 ];
 
 export default function App() {
@@ -522,8 +524,8 @@ export default function App() {
   const activeDialogInfo = dialogMatchId ? computed.info[dialogMatchId] : null;
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)] pt-5 pb-12 px-4">
-      <div className="max-w-[1180px] mx-auto flex flex-col gap-5">
+    <div className="min-h-screen text-[var(--fg)] pt-6 pb-28 md:pb-14 px-4 sm:px-6">
+      <div className="max-w-[1180px] mx-auto flex flex-col gap-6">
         <Header
           name={state.name}
           teamCount={state.teams.length}
@@ -537,33 +539,45 @@ export default function App() {
           onToggleTheme={handleToggleTheme}
         />
 
-        <nav
-          role="tablist"
-          aria-label="Tournament sections"
-          className="flex gap-1 border-b border-[var(--line)] overflow-x-auto"
-        >
-          {TAB_LABELS.map(({ id, label }) => {
-            const active = tab === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => handleSelectTab(id)}
-                className={`bg-transparent border-0 border-b-[3px] px-4 pt-2.5 pb-[9px] -mb-px font-display font-semibold text-[19px] uppercase tracking-[0.05em] whitespace-nowrap shrink-0 transition-colors ${
-                  active
-                    ? 'text-[var(--fg)] border-[var(--court)]'
-                    : 'text-[var(--muted)] border-transparent hover:text-[var(--fg)]'
-                }`}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </nav>
+        {/* Desktop floating Liquid Glass segmented navigation */}
+        <div className="hidden md:flex sticky top-4 z-30 justify-center pointer-events-none">
+          <nav
+            role="tablist"
+            aria-label="Tournament sections"
+            className="ios-dock pointer-events-auto inline-flex items-center gap-1 p-1.5 rounded-full"
+          >
+            {TAB_ITEMS.map(({ id, label, Icon }) => {
+              const active = tab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => handleSelectTab(id)}
+                  className={`relative inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-[14px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                    active
+                      ? 'text-[var(--court)]'
+                      : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="ios-desktop-tab"
+                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                      className="absolute inset-0 rounded-full bg-[var(--surface-solid)] shadow-[0_2px_10px_rgba(15,23,42,0.08)] dark:shadow-[0_2px_12px_rgba(0,0,0,0.45)]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <Icon className="relative z-10 w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span className="relative z-10">{label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
 
-        <main className="flex flex-col gap-5 min-w-0">
+        <main className="flex flex-col gap-6 min-w-0">
           {tab === 'schedule' && (
             <ScheduleView
               settings={state.settings}
@@ -608,6 +622,42 @@ export default function App() {
         </main>
       </div>
 
+      {/* Mobile floating iOS 27 Liquid Glass bottom tab bar */}
+      <nav
+        role="tablist"
+        aria-label="Tournament sections"
+        className="md:hidden fixed bottom-4 left-4 right-4 z-40 ios-dock rounded-full p-1.5 grid grid-cols-4 gap-1"
+      >
+        {TAB_ITEMS.map(({ id, label, Icon }) => {
+          const active = tab === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => handleSelectTab(id)}
+              className={`relative flex flex-col items-center justify-center min-h-[48px] rounded-full transition-colors active:scale-95 ${
+                active ? 'text-[var(--court)]' : 'text-[var(--muted)]'
+              }`}
+            >
+              {active && (
+                <motion.span
+                  layoutId="ios-mobile-tab"
+                  transition={{ type: 'spring', stiffness: 460, damping: 34 }}
+                  className="absolute inset-0 rounded-full bg-[var(--surface-solid)] shadow-xs"
+                  aria-hidden="true"
+                />
+              )}
+              <Icon className="relative z-10 w-[19px] h-[19px]" aria-hidden="true" />
+              <span className="relative z-10 text-[10.5px] font-semibold leading-none mt-1">
+                {label}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+
       {activeDialogMatch && activeDialogInfo && activeDialogInfo.a && activeDialogInfo.b && (
         <ScoreDialog
           key={activeDialogMatch.id}
@@ -625,15 +675,21 @@ export default function App() {
         />
       )}
 
-      {toastMsg && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed left-1/2 -translate-x-1/2 bottom-4 bg-[var(--fg)] text-[var(--bg)] px-4 py-2.5 rounded-[6px] font-semibold z-[60] max-w-[calc(100%-32px)] shadow-lg"
-        >
-          {toastMsg}
-        </div>
-      )}
+      <AnimatePresence>
+        {toastMsg && (
+          <motion.div
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: 12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.96 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            className="ios-dock fixed left-1/2 -translate-x-1/2 bottom-24 md:bottom-6 px-5 py-2.5 rounded-full text-[13.5px] font-semibold text-[var(--fg)] z-[60] max-w-[calc(100%-32px)] whitespace-nowrap truncate"
+          >
+            {toastMsg}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
