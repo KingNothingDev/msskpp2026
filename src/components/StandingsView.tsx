@@ -16,7 +16,7 @@ export function StandingsView({ computed }: StandingsViewProps) {
           return (
             <section
               key={L}
-              className="ios-glass rounded-[24px] p-5 flex flex-col gap-3.5 min-w-0"
+              className="rounded-[24px] p-5 flex flex-col gap-3.5 min-w-0 bg-white/94 dark:bg-[#121926]/92 backdrop-blur-2xl border border-[var(--glass-border)] shadow-[inset_0_1px_0_var(--glass-rim),var(--glass-shadow)]"
             >
               <div className="flex items-baseline justify-between gap-3">
                 <h2 className="font-display font-bold text-[21px] tracking-[-0.02em] text-[var(--fg)]">

@@ -154,7 +154,7 @@ export function TeamsView({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 min-w-0">
-      <section className="rounded-[24px] p-5 flex flex-col gap-4 min-w-0 backdrop-blur-2xl bg-gradient-to-br from-[#DFEEF9] via-[#C8E1F4] to-[#B2D4EE] dark:from-[#1B334B] dark:via-[#15293E] dark:to-[#0F1F30] border border-white/80 dark:border-[#93C5FD]/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_12px_30px_-10px_rgba(74,132,184,0.28)] dark:shadow-[inset_0_1px_0_rgba(186,230,253,0.18),0_14px_34px_-10px_rgba(0,0,0,0.6)]">
+      <section className="ios-glass rounded-[24px] p-5 flex flex-col gap-4 min-w-0">
         <div>
           <h2 className="font-display font-bold text-[22px] tracking-[-0.02em] text-[var(--fg)]">
             Teams
