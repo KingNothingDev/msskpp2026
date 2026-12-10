@@ -75,10 +75,12 @@ function MatchCard({
       type="button"
       disabled={!interactive}
       onClick={() => interactive && onOpen(match.id)}
-      className={`${
-        interactive ? 'ios-glass-interactive' : 'ios-glass cursor-default'
+      className={`backdrop-blur-2xl border border-[var(--glass-border)] shadow-[inset_0_1px_0_var(--glass-rim),var(--glass-shadow)] bg-white/94 dark:bg-[#121926]/92 ${
+        interactive
+          ? 'transition-all duration-150 hover:bg-white/98 dark:hover:bg-[#1b2538]/96 hover:shadow-[inset_0_1px_0_var(--glass-rim),var(--glass-shadow-hover)] active:scale-[0.985]'
+          : 'cursor-default'
       } w-full min-w-0 text-left rounded-[22px] p-4 flex flex-col gap-2.5 ${
-        !ready ? 'opacity-70' : ''
+        !ready ? 'opacity-80' : ''
       }`}
     >
       <span className="flex items-center justify-between gap-2 text-[12.5px] font-medium tabular-nums">
