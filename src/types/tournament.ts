@@ -1,8 +1,10 @@
 export type GroupLetter = 'A' | 'B' | 'C' | 'D';
 
-export type TabId = 'schedule' | 'standings' | 'bracket' | 'teams';
+export type TabId = 'schedule' | 'standings' | 'bracket' | 'teams' | 'setup';
 
 export type StageId = 'G' | 'QF' | 'SF' | 'F' | 'done';
+
+export type SetupStageKey = 'G1' | 'G2' | 'G3' | 'QF' | 'SF' | 'F';
 
 export type MatchStage = 'G' | 'QF' | 'SF' | 'F' | '3P';
 
@@ -42,6 +44,15 @@ export interface ScheduleSettings {
   len: number;
 }
 
+export interface StageScheduleConfig {
+  date: string;
+  time: string;
+  venue: string;
+  courts: number[];
+}
+
+export type StageScheduleMap = Record<SetupStageKey, StageScheduleConfig>;
+
 export type PairScore = [number, number] | null;
 
 export interface MatchResult {
@@ -67,7 +78,9 @@ export interface TournamentState {
   teams: Team[];
   groups: GroupsMap;
   settings: ScheduleSettings;
+  stageSchedule: StageScheduleMap;
   results: Record<string, MatchResult>;
+  groupSchedule: Record<string, string>;
   qfSeeds: QuarterFinalSeedDraw;
   qfDraw: QuarterFinalDraw;
   draw: SemiFinalDraw;

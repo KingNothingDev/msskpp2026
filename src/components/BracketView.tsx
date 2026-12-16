@@ -1,17 +1,25 @@
 import { useState, type DragEvent, type KeyboardEvent } from 'react';
-import { GripVertical, Trophy } from 'lucide-react';
+import { Calendar, GripVertical, MapPin, Trophy } from 'lucide-react';
 import type {
   BracketSlotKey,
   ComputedTournament,
   GroupsMap,
   ScheduleSettings,
+  StageScheduleMap,
 } from '../types/tournament';
-import { formatTime, getInitials, getTeamTag, groupOf } from '../utils/tournament';
+import {
+  formatStageDate,
+  getInitials,
+  getTeamTag,
+  groupOf,
+  resolveSlotSchedule,
+} from '../utils/tournament';
 
 interface BracketViewProps {
   computed: ComputedTournament;
   groups: GroupsMap;
   settings: ScheduleSettings;
+  stageSchedule: StageScheduleMap;
   isLocked: boolean;
   selectedSlot: { id: string; from: BracketSlotKey } | null;
   onSelectSlot: (sel: { id: string; from: BracketSlotKey } | null) => void;
@@ -73,6 +81,7 @@ export function BracketView({
   computed,
   groups,
   settings,
+  stageSchedule,
   isLocked,
   selectedSlot,
   onSelectSlot,
@@ -324,10 +333,19 @@ export function BracketView({
         }}
         className="absolute bg-[var(--bk-card)] backdrop-blur-xl border border-[var(--bk-line)] rounded-[16px] flex flex-col overflow-hidden"
       >
-        <header className="h-[26px] shrink-0 flex items-center justify-between gap-2 px-3 bg-[var(--bk-head)] border-b border-[var(--bk-line)] text-[11px] font-semibold tracking-[0.01em] text-[var(--bk-mut)] whitespace-nowrap">
+        <header
+          title={(() => {
+            const meta = resolveSlotSchedule(sched, settings, stageSchedule, match.slot);
+            return [match.label, `Court ${match.court}`, meta.dateLabel, meta.time, meta.venue]
+              .filter(Boolean)
+              .join(' · ');
+          })()}
+          className="h-[26px] shrink-0 flex items-center justify-between gap-2 px-3 bg-[var(--bk-head)] border-b border-[var(--bk-line)] text-[11px] font-semibold tracking-[0.01em] text-[var(--bk-mut)] whitespace-nowrap"
+        >
           <span>{match.label}</span>
           <span className="font-medium tabular-nums">
-            Court {match.court} · {formatTime(settings.start, settings.len, match.slot)}
+            Court {match.court} ·{' '}
+            {resolveSlotSchedule(sched, settings, stageSchedule, match.slot).time}
           </span>
         </header>
 
@@ -407,6 +425,47 @@ export function BracketView({
             </button>
           </div>
         </div>
+
+        {(['QF', 'SF', 'F'] as const).some(
+          (k) => stageSchedule[k].date || stageSchedule[k].time || stageSchedule[k].venue.trim()
+        ) && (
+          <div className="mt-3.5 pt-3 border-t border-white/50 dark:border-white/10 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-[12.5px]">
+            {(
+              [
+                ['QF', 'Quarter-finals'],
+                ['SF', 'Semi-finals'],
+                ['F', 'Finals & 3rd/4th'],
+              ] as const
+            ).map(([stageKey, stageTitle]) => {
+              const cfg = stageSchedule[stageKey];
+              const dateLabel = formatStageDate(cfg.date);
+              const venue = cfg.venue.trim();
+              if (!dateLabel && !cfg.time && !venue) return null;
+              return (
+                <div
+                  key={stageKey}
+                  className="rounded-[14px] px-3 py-2 bg-white/55 dark:bg-black/20 border border-white/60 dark:border-white/10 flex flex-col gap-0.5 min-w-0"
+                >
+                  <span className="font-semibold text-[var(--fg)]">{stageTitle}</span>
+                  {(dateLabel || cfg.time) && (
+                    <span className="inline-flex items-center gap-1.5 text-[var(--muted)] tabular-nums">
+                      <Calendar className="w-3.5 h-3.5 text-[var(--court)] shrink-0" aria-hidden="true" />
+                      <span className="truncate">
+                        {[dateLabel, cfg.time].filter(Boolean).join(' · ')}
+                      </span>
+                    </span>
+                  )}
+                  {venue && (
+                    <span className="inline-flex items-center gap-1.5 text-[var(--muted)] min-w-0">
+                      <MapPin className="w-3.5 h-3.5 text-[var(--court)] shrink-0" aria-hidden="true" />
+                      <span className="truncate">{venue}</span>
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       <div className="bracket-surface overflow-x-auto border border-[var(--glass-border)] rounded-[26px] shadow-[var(--glass-shadow)]">

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import type { Timestamp } from 'firebase/firestore';
-import { Calendar, GitBranch, Trophy, Users } from 'lucide-react';
+import { Calendar, GitBranch, SlidersHorizontal, Trophy, Users } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BracketView } from './components/BracketView';
 import { Header } from './components/Header';
 import { ScheduleView } from './components/ScheduleView';
 import { ScoreDialog } from './components/ScoreDialog';
+import { SetupView } from './components/SetupView';
 import { StandingsView } from './components/StandingsView';
 import { TeamsView } from './components/TeamsView';
 import { UnlockDialog } from './components/UnlockDialog';
@@ -24,7 +25,10 @@ import type {
   QuarterFinalDraw,
   ScheduleSettings,
   SemiFinalDraw,
+  SetupStageKey,
   SlotKey,
+  StageScheduleConfig,
+  StageScheduleMap,
   TabId,
   TournamentState,
 } from './types/tournament';
@@ -38,19 +42,20 @@ import {
   createDefaultQfSeeds,
   createEmptyQfDraw,
   dealGroups,
-  formatTime,
   generateSampleSets,
   getSlotValue,
   loadState,
   moveOrSwapGroupTeam,
   nextTeamId,
   removeTeamFromGroups,
+  resolveSlotSchedule,
   saveState,
   setSlotValue,
   shuffle,
   shuffleQuarterFinalsSeeds,
   shuffleSemiFinalsDraw,
   smallestGroup,
+  swapGroupScheduleMatches,
   swapQfSeedSlots,
 } from './utils/tournament';
 
@@ -77,6 +82,7 @@ const TAB_ITEMS: { id: TabId; label: string; Icon: typeof Calendar }[] = [
   { id: 'standings', label: 'Standings', Icon: Trophy },
   { id: 'bracket', label: 'Bracket', Icon: GitBranch },
   { id: 'teams', label: 'Teams', Icon: Users },
+  { id: 'setup', label: 'Setup', Icon: SlidersHorizontal },
 ];
 
 export default function App() {
@@ -97,11 +103,45 @@ export default function App() {
   const toastTimerRef = useRef<number | null>(null);
   const armedTimerRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const inFlightSavesRef = useRef<number>(0);
   const remoteCreatedAtRef = useRef<Timestamp | null>(null);
   const remoteExistsRef = useRef<boolean>(false);
   const lastSyncedSigRef = useRef<string | null>(null);
 
   const computed = useMemo(() => computeTournament(state), [state]);
+
+  const flushCloudSave = useCallback((nextState: TournamentState, uid: string) => {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const sig = serializeStateSignature(nextState);
+    lastSyncedSigRef.current = sig;
+    inFlightSavesRef.current += 1;
+    void saveTournamentToCloud(
+      nextState,
+      uid,
+      remoteExistsRef.current,
+      remoteCreatedAtRef.current
+    )
+      .then(() => {
+        remoteExistsRef.current = true;
+      })
+      .catch((err) => {
+        if (lastSyncedSigRef.current === sig) {
+          lastSyncedSigRef.current = null;
+        }
+        const msg = err instanceof Error ? err.message : '';
+        if (msg.includes('Quota exceeded')) {
+          setToastMsg('Daily cloud sync quota reached. Changes saved locally.');
+        } else {
+          setToastMsg('Cloud sync failed. Please try again.');
+        }
+      })
+      .finally(() => {
+        inFlightSavesRef.current = Math.max(0, inFlightSavesRef.current - 1);
+      });
+  }, []);
 
   // Track Firebase Auth user state
   useEffect(() => {
@@ -115,10 +155,16 @@ export default function App() {
     const unsubscribe = subscribeToTournament(
       (remoteState, createdAt) => {
         remoteExistsRef.current = true;
-        remoteCreatedAtRef.current = createdAt;
+        if (createdAt) {
+          remoteCreatedAtRef.current = createdAt;
+        }
+        setCloudReady(true);
+        // Never overwrite in-progress local edits while a save is queued or in flight
+        if (saveTimerRef.current !== null || inFlightSavesRef.current > 0) {
+          return;
+        }
         const remoteSig = serializeStateSignature(remoteState);
         lastSyncedSigRef.current = remoteSig;
-        setCloudReady(true);
         setState((prev) => (serializeStateSignature(prev) === remoteSig ? prev : remoteState));
       },
       () => {
@@ -153,25 +199,23 @@ export default function App() {
     const currentSig = serializeStateSignature(state);
     if (remoteExistsRef.current && currentSig === lastSyncedSigRef.current) return;
 
-    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const uid = user.uid;
     saveTimerRef.current = window.setTimeout(() => {
-      const uid = user.uid;
-      lastSyncedSigRef.current = currentSig;
-      void saveTournamentToCloud(state, uid, remoteCreatedAtRef.current).catch((err) => {
-        lastSyncedSigRef.current = null;
-        const msg = err instanceof Error ? err.message : '';
-        if (msg.includes('Quota exceeded')) {
-          setToastMsg('Daily cloud sync quota reached. Changes saved locally.');
-        } else {
-          setToastMsg('Cloud sync failed. Please try again.');
-        }
-      });
+      saveTimerRef.current = null;
+      flushCloudSave(state, uid);
     }, 1000);
 
     return () => {
-      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
     };
-  }, [state, isLocked, cloudReady, user, computed.drawChanged]);
+  }, [state, isLocked, cloudReady, user, computed.drawChanged, flushCloudSave]);
 
   // Keep document title synchronized with tournament name
   useEffect(() => {
@@ -264,10 +308,7 @@ export default function App() {
     if (cloudReady && user?.emailVerified) {
       const currentSig = serializeStateSignature(state);
       if (!remoteExistsRef.current || currentSig !== lastSyncedSigRef.current) {
-        lastSyncedSigRef.current = currentSig;
-        void saveTournamentToCloud(state, user.uid, remoteCreatedAtRef.current).catch(() => {
-          lastSyncedSigRef.current = null;
-        });
+        flushCloudSave(state, user.uid);
       }
     }
     setIsLocked(true);
@@ -302,6 +343,58 @@ export default function App() {
     }));
   };
 
+  const handleCommitStage = (
+    stage: SetupStageKey,
+    config: StageScheduleConfig,
+    title: string
+  ) => {
+    if (isLocked) return;
+    const nextSettings =
+      stage === 'G1' && config.time && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(config.time)
+        ? { ...state.settings, start: config.time }
+        : state.settings;
+    const nextState: TournamentState = {
+      ...state,
+      settings: nextSettings,
+      stageSchedule: {
+        ...state.stageSchedule,
+        [stage]: config,
+      },
+    };
+    setState(nextState);
+    saveState(nextState);
+    if (cloudReady && user?.emailVerified) {
+      flushCloudSave(nextState, user.uid);
+    }
+    showToast(`Updated ${title} in Schedule.`);
+  };
+
+  const handleCommitAllStages = (
+    nextStageSchedule: StageScheduleMap,
+    navigateToSchedule: boolean
+  ) => {
+    if (isLocked) return;
+    const g1Time = nextStageSchedule.G1.time;
+    const nextSettings =
+      g1Time && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(g1Time)
+        ? { ...state.settings, start: g1Time }
+        : state.settings;
+    const nextState: TournamentState = {
+      ...state,
+      settings: nextSettings,
+      stageSchedule: nextStageSchedule,
+    };
+    setState(nextState);
+    saveState(nextState);
+    if (cloudReady && user?.emailVerified) {
+      flushCloudSave(nextState, user.uid);
+    }
+    showToast('Schedule information updated.');
+    if (navigateToSchedule) {
+      handleSelectTab('schedule');
+    }
+  };
+
   const handleRenameTeam = (id: string, name: string) => {
     if (isLocked) return;
     setState((prev) => ({
@@ -327,6 +420,7 @@ export default function App() {
         ...prev.groups,
         [targetGroup]: [...prev.groups[targetGroup], id],
       },
+      groupSchedule: {},
     }));
     showToast(`Added ${name} to Group ${targetGroup}.`);
   };
@@ -380,6 +474,7 @@ export default function App() {
         results: nextResults,
         qfDraw: nextQfDraw,
         draw: nextDraw,
+        groupSchedule: {},
       };
     });
     setSelectedSlot((cur) => (cur?.id === id ? null : cur));
@@ -401,6 +496,7 @@ export default function App() {
     setState((prev) => ({
       ...prev,
       groups: res.groups,
+      groupSchedule: {},
     }));
 
     const teamName = computed.teamMap[teamId] || 'Team';
@@ -410,6 +506,25 @@ export default function App() {
     } else if (res.action === 'moved') {
       showToast(`Moved ${teamName} to Group ${targetGroup}.`);
     }
+  };
+
+  const handleSwapGroupSchedule = (fromMatchId: string, toMatchId: string) => {
+    if (isLocked) return;
+    const res = swapGroupScheduleMatches(
+      state.groups,
+      state.groupSchedule,
+      fromMatchId,
+      toMatchId
+    );
+    if (!res.ok) {
+      if (res.reason) showToast(res.reason);
+      return;
+    }
+    setState((prev) => ({
+      ...prev,
+      groupSchedule: res.groupSchedule,
+    }));
+    showToast(`Rescheduled Group ${res.group} matches.`);
   };
 
   const handleResetScores = () => {
@@ -435,6 +550,7 @@ export default function App() {
         results: {},
         qfDraw: createEmptyQfDraw(),
         draw: { SF1: [null, null], SF2: [null, null] },
+        groupSchedule: {},
       }));
       setSelectedSlot(null);
       showToast('Groups dealt by seed.');
@@ -450,6 +566,7 @@ export default function App() {
         results: {},
         qfDraw: createEmptyQfDraw(),
         draw: { SF1: [null, null], SF2: [null, null] },
+        groupSchedule: {},
       }));
       setSelectedSlot(null);
       showToast('Groups drawn at random.');
@@ -700,10 +817,13 @@ export default function App() {
           {tab === 'schedule' && (
             <ScheduleView
               settings={state.settings}
+              stageSchedule={state.stageSchedule}
               computed={computed}
               isLocked={isLocked}
               onUpdateSettings={handleUpdateSettings}
               onOpenScore={handleOpenScore}
+              onSwapGroupSchedule={handleSwapGroupSchedule}
+              onOpenSetup={() => handleSelectTab('setup')}
             />
           )}
 
@@ -714,6 +834,7 @@ export default function App() {
               computed={computed}
               groups={state.groups}
               settings={state.settings}
+              stageSchedule={state.stageSchedule}
               isLocked={isLocked}
               selectedSlot={selectedSlot}
               onSelectSlot={setSelectedSlot}
@@ -741,6 +862,18 @@ export default function App() {
               onRandomGroups={handleRandomGroups}
             />
           )}
+
+          {tab === 'setup' && (
+            <SetupView
+              settings={state.settings}
+              stageSchedule={state.stageSchedule}
+              computed={computed}
+              isLocked={isLocked}
+              onCommitStage={handleCommitStage}
+              onCommitAllStages={handleCommitAllStages}
+              onToast={showToast}
+            />
+          )}
         </main>
       </div>
 
@@ -748,7 +881,7 @@ export default function App() {
       <nav
         role="tablist"
         aria-label="Tournament sections"
-        className="md:hidden fixed bottom-4 left-4 right-4 z-40 ios-dock rounded-full p-1.5 grid grid-cols-4 gap-1"
+        className="md:hidden fixed bottom-4 left-4 right-4 z-40 ios-dock rounded-full p-1.5 grid grid-cols-5 gap-1"
       >
         {TAB_ITEMS.map(({ id, label, Icon }) => {
           const active = tab === id;
@@ -784,22 +917,29 @@ export default function App() {
         activeDialogMatch &&
         activeDialogInfo &&
         activeDialogInfo.a &&
-        activeDialogInfo.b && (
-          <ScoreDialog
-            key={activeDialogMatch.id}
-            match={activeDialogMatch}
-            info={activeDialogInfo}
-            teamMap={computed.teamMap}
-            timeLabel={formatTime(
-              state.settings.start,
-              state.settings.len,
-              activeDialogMatch.slot
-            )}
-            onSave={handleSaveScore}
-            onClear={handleClearScore}
-            onClose={() => setDialogMatchId(null)}
-          />
-        )}
+        activeDialogInfo.b && (() => {
+          const slotMeta = resolveSlotSchedule(
+            computed.sched,
+            state.settings,
+            state.stageSchedule,
+            activeDialogMatch.slot
+          );
+          const timeLabel = [slotMeta.dateLabel, slotMeta.time, slotMeta.venue]
+            .filter(Boolean)
+            .join(' · ');
+          return (
+            <ScoreDialog
+              key={activeDialogMatch.id}
+              match={activeDialogMatch}
+              info={activeDialogInfo}
+              teamMap={computed.teamMap}
+              timeLabel={timeLabel}
+              onSave={handleSaveScore}
+              onClear={handleClearScore}
+              onClose={() => setDialogMatchId(null)}
+            />
+          );
+        })()}
 
       {showUnlockDialog && (
         <UnlockDialog

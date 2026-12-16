@@ -6,16 +6,21 @@ import type {
   MatchEval,
   MatchInfo,
   MatchResult,
+  MatchStage,
   PairScore,
   QFSeedCode,
   QFSlotKey,
   QuarterFinalDraw,
   QuarterFinalSeedDraw,
   ScheduleData,
+  ScheduleSettings,
   ScheduledMatch,
   SemiFinalDraw,
+  SetupStageKey,
   SlotKey,
   StageId,
+  StageScheduleConfig,
+  StageScheduleMap,
   StandingRow,
   TabId,
   TournamentState,
@@ -25,8 +30,44 @@ export const LS_KEY = 'baseline-open-v2';
 export const THEME_KEY = 'baseline-open-theme';
 export const DEFAULT_TOURNAMENT_NAME = 'TENIS | MSKPPM 2026';
 export const GROUPS: GroupLetter[] = ['A', 'B', 'C', 'D'];
+export const SETUP_STAGES: SetupStageKey[] = ['G1', 'G2', 'G3', 'QF', 'SF', 'F'];
+export const STAGE_LABELS: Record<
+  SetupStageKey,
+  { badge: string; title: string; subtitle: string }
+> = {
+  G1: {
+    badge: 'Stage 1',
+    title: 'Group Round 1',
+    subtitle: 'Round Robin · Opening group matches (Groups A–D)',
+  },
+  G2: {
+    badge: 'Stage 1',
+    title: 'Group Round 2',
+    subtitle: 'Round Robin · Second round group matches (Groups A–D)',
+  },
+  G3: {
+    badge: 'Stage 1',
+    title: 'Group Round 3',
+    subtitle: 'Round Robin · Final round group matches (Groups A–D)',
+  },
+  QF: {
+    badge: 'Stage 2',
+    title: 'Quarter-finals',
+    subtitle: 'Top 2 teams from each group (QF1–QF4)',
+  },
+  SF: {
+    badge: 'Stage 3',
+    title: 'Semi-finals',
+    subtitle: 'Quarter-final winners (SF1–SF2)',
+  },
+  F: {
+    badge: 'Stage 4',
+    title: 'Finals & 3rd/4th Place',
+    subtitle: 'Championship Final and 3rd place playoff',
+  },
+};
 export const MIN_TEAMS = 8;
-export const TABS: TabId[] = ['schedule', 'standings', 'bracket', 'teams'];
+export const TABS: TabId[] = ['schedule', 'standings', 'bracket', 'teams', 'setup'];
 export const SLOTS: SlotKey[] = ['SF1.0', 'SF1.1', 'SF2.0', 'SF2.1'];
 export const QF_SLOTS: QFSlotKey[] = [
   'QF1.0',
@@ -270,6 +311,81 @@ export function moveOrSwapGroupTeam(
   return { ok: true, groups: next, action: 'moved', fromGroup };
 }
 
+export function createDefaultStageSchedule(): StageScheduleMap {
+  return {
+    G1: { date: '', time: '', venue: '', courts: [] },
+    G2: { date: '', time: '', venue: '', courts: [] },
+    G3: { date: '', time: '', venue: '', courts: [] },
+    QF: { date: '', time: '', venue: '', courts: [] },
+    SF: { date: '', time: '', venue: '', courts: [] },
+    F: { date: '', time: '', venue: '', courts: [] },
+  };
+}
+
+export function sanitizeCourtList(raw: unknown): number[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<number>();
+  for (const item of raw) {
+    const n = Math.round(Number(item));
+    if (Number.isInteger(n) && n >= 1 && n <= 9) {
+      seen.add(n);
+    }
+  }
+  return Array.from(seen).sort((a, b) => a - b);
+}
+
+function sanitizeStageEntry(entry: unknown): StageScheduleConfig {
+  if (!entry || typeof entry !== 'object') {
+    return { date: '', time: '', venue: '', courts: [] };
+  }
+  const e = entry as Partial<StageScheduleConfig>;
+  const rawDate = typeof e.date === 'string' ? e.date.trim() : '';
+  const rawTime = typeof e.time === 'string' ? e.time.trim() : '';
+  const rawVenue = typeof e.venue === 'string' ? e.venue.slice(0, 80) : '';
+  return {
+    date: /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : '',
+    time: /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(rawTime) ? rawTime : '',
+    venue: rawVenue,
+    courts: sanitizeCourtList(e.courts),
+  };
+}
+
+export function sanitizeStageSchedule(raw: unknown): StageScheduleMap {
+  const base = createDefaultStageSchedule();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return base;
+  const src = raw as Record<string, unknown>;
+  const legacyG = src.G ? sanitizeStageEntry(src.G) : null;
+
+  for (const key of SETUP_STAGES) {
+    if (src[key]) {
+      base[key] = sanitizeStageEntry(src[key]);
+    } else if (legacyG && (key === 'G1' || key === 'G2' || key === 'G3')) {
+      base[key] = {
+        date: legacyG.date,
+        time: key === 'G1' ? legacyG.time : '',
+        venue: legacyG.venue,
+        courts: legacyG.courts.slice(),
+      };
+    }
+  }
+  return base;
+}
+
+export function getSlotStageKey(sched: ScheduleData, slotIndex: number): SetupStageKey {
+  const list = sched.slots[slotIndex] ?? [];
+  const firstStage: MatchStage | undefined = list[0]?.stage;
+  if (firstStage === 'QF') return 'QF';
+  if (firstStage === 'SF') return 'SF';
+  if (firstStage === 'F' || firstStage === '3P') return 'F';
+
+  const label = sched.labels[slotIndex] ?? '';
+  const roundMatch = /Group Round (\d+)/i.exec(label);
+  const roundNum = roundMatch ? parseInt(roundMatch[1], 10) : slotIndex + 1;
+  if (roundNum <= 1) return 'G1';
+  if (roundNum === 2) return 'G2';
+  return 'G3';
+}
+
 export function createDefaultState(): TournamentState {
   const teams = DEFAULT_TEAM_NAMES.map((name, i) => ({ id: `t${i + 1}`, name }));
   return {
@@ -277,11 +393,24 @@ export function createDefaultState(): TournamentState {
     teams,
     groups: dealGroups(teams.map((t) => t.id)),
     settings: { courts: 9, start: '09:00', len: 90 },
+    stageSchedule: createDefaultStageSchedule(),
     results: {},
+    groupSchedule: {},
     qfSeeds: createDefaultQfSeeds(),
     qfDraw: createEmptyQfDraw(),
     draw: { SF1: [null, null], SF2: [null, null] },
   };
+}
+
+export function sanitizeGroupSchedule(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof k === 'string' && typeof v === 'string' && k && v && k !== v) {
+      out[k] = v;
+    }
+  }
+  return out;
 }
 
 export function loadState(): TournamentState {
@@ -312,7 +441,9 @@ export function loadState(): TournamentState {
           teams: s.teams,
           groups: s.groups,
           settings: s.settings,
+          stageSchedule: sanitizeStageSchedule(s.stageSchedule),
           results: s.results,
+          groupSchedule: sanitizeGroupSchedule(s.groupSchedule),
           qfSeeds: isValidQfSeeds(s.qfSeeds) ? s.qfSeeds : createDefaultQfSeeds(),
           qfDraw: validQfDraw ? s.qfDraw! : createEmptyQfDraw(),
           draw: s.draw,
@@ -516,6 +647,77 @@ export function computeGroupStandings(state: TournamentState, L: GroupLetter): G
   return { rows, done, total, complete: total > 0 && done === total };
 }
 
+export function swapGroupScheduleMatches(
+  groups: GroupsMap,
+  currentSchedule: Record<string, string>,
+  fromMatchId: string,
+  toMatchId: string
+): { ok: true; groupSchedule: Record<string, string>; group: GroupLetter } | { ok: false; reason: string } {
+  if (fromMatchId === toMatchId) {
+    return { ok: false, reason: '' };
+  }
+
+  const allById: Record<string, RawGroupMatch> = {};
+  const byGroup: Record<GroupLetter, string[]> = { A: [], B: [], C: [], D: [] };
+  GROUPS.forEach((L) => {
+    groupMatches(groups, L).forEach((m) => {
+      allById[m.id] = m;
+      byGroup[L].push(m.id);
+    });
+  });
+
+  const mFrom = allById[fromMatchId];
+  const mTo = allById[toMatchId];
+  if (!mFrom || !mTo) {
+    return { ok: false, reason: 'Only Round Robin group matches can be rescheduled.' };
+  }
+  if (mFrom.group !== mTo.group) {
+    return {
+      ok: false,
+      reason: `Only matches within Group ${mFrom.group} can be swapped with each other.`,
+    };
+  }
+
+  const groupIds = byGroup[mFrom.group];
+  const anchorToMatch: Record<string, string> = {};
+  const used = new Set<string>();
+  let validExisting = true;
+  for (const anchor of groupIds) {
+    const mapped = currentSchedule[anchor] ?? anchor;
+    if (!allById[mapped] || allById[mapped].group !== mFrom.group || used.has(mapped)) {
+      validExisting = false;
+      break;
+    }
+    anchorToMatch[anchor] = mapped;
+    used.add(mapped);
+  }
+  if (!validExisting) {
+    for (const anchor of groupIds) {
+      anchorToMatch[anchor] = anchor;
+    }
+  }
+
+  const anchorFrom = groupIds.find((a) => anchorToMatch[a] === fromMatchId);
+  const anchorTo = groupIds.find((a) => anchorToMatch[a] === toMatchId);
+  if (!anchorFrom || !anchorTo) {
+    return { ok: false, reason: 'Could not locate scheduled match slot.' };
+  }
+
+  anchorToMatch[anchorFrom] = toMatchId;
+  anchorToMatch[anchorTo] = fromMatchId;
+
+  const nextSchedule: Record<string, string> = { ...currentSchedule };
+  for (const anchor of groupIds) {
+    if (anchorToMatch[anchor] === anchor) {
+      delete nextSchedule[anchor];
+    } else {
+      nextSchedule[anchor] = anchorToMatch[anchor];
+    }
+  }
+
+  return { ok: true, groupSchedule: nextSchedule, group: mFrom.group };
+}
+
 export function buildSchedule(state: TournamentState): ScheduleData {
   const courts = Math.max(1, Math.min(9, Number(state.settings.courts) || 9));
   const slots: ScheduledMatch[][] = [];
@@ -525,65 +727,128 @@ export function buildSchedule(state: TournamentState): ScheduleData {
   const lastSlot: Record<string, number> = {};
 
   let gms: RawGroupMatch[] = [];
+  const rawById: Record<string, RawGroupMatch> = {};
+  const groupMatchIds: Record<GroupLetter, string[]> = { A: [], B: [], C: [], D: [] };
   GROUPS.forEach((L) => {
-    gms = gms.concat(groupMatches(state.groups, L));
+    const list = groupMatches(state.groups, L);
+    list.forEach((m) => {
+      rawById[m.id] = m;
+      groupMatchIds[L].push(m.id);
+    });
+    gms = gms.concat(list);
   });
   gms.sort((x, y) => x.round - y.round || x.group.localeCompare(y.group));
+
+  // Resolve validated same-group Round Robin schedule swaps (anchor match ID -> displayed match ID)
+  const rawOverrides = state.groupSchedule ?? {};
+  const resolvedAnchorMap: Record<string, RawGroupMatch> = {};
+  GROUPS.forEach((L) => {
+    const ids = groupMatchIds[L];
+    const used = new Set<string>();
+    let valid = true;
+    const temp: Record<string, RawGroupMatch> = {};
+    for (const anchorId of ids) {
+      const targetId = rawOverrides[anchorId] ?? anchorId;
+      const target = rawById[targetId];
+      if (!target || target.group !== L || used.has(targetId)) {
+        valid = false;
+        break;
+      }
+      temp[anchorId] = target;
+      used.add(targetId);
+    }
+    if (valid) {
+      Object.assign(resolvedAnchorMap, temp);
+    } else {
+      ids.forEach((id) => {
+        resolvedAnchorMap[id] = rawById[id];
+      });
+    }
+  });
+
+  const slotStageKeys: (SetupStageKey | undefined)[] = [];
+  const defaultCourtPool = Array.from({ length: courts }, (_, i) => i + 1);
+  const customCourtsFor = (stageKey: SetupStageKey): number[] => {
+    const raw = state.stageSchedule?.[stageKey]?.courts;
+    return Array.isArray(raw) && raw.length > 0 ? sanitizeCourtList(raw) : [];
+  };
 
   function put(
     m: Omit<ScheduledMatch, 'slot' | 'court'>,
     startSlot: number,
-    label: string
+    label: string,
+    stageKey: SetupStageKey
   ): number {
+    const customPool = customCourtsFor(stageKey);
+    const courtPool = customPool.length > 0 ? customPool : defaultCourtPool;
+    const hasCustom = customPool.length > 0;
     let s = startSlot;
-    while ((slots[s] || []).length >= courts) s++;
+    while (
+      (slots[s] || []).length >= courtPool.length ||
+      (slotStageKeys[s] &&
+        slotStageKeys[s] !== stageKey &&
+        (hasCustom || customCourtsFor(slotStageKeys[s]!).length > 0))
+    ) {
+      s++;
+    }
     slots[s] = slots[s] || [];
     const scheduled: ScheduledMatch = {
       ...m,
       slot: s,
-      court: slots[s].length + 1,
+      court: courtPool[slots[s].length] ?? slots[s].length + 1,
     };
     slots[s].push(scheduled);
     if (!labels[s]) labels[s] = label;
+    if (!slotStageKeys[s]) slotStageKeys[s] = stageKey;
     byId[scheduled.id] = scheduled;
     matches.push(scheduled);
     return s;
   }
 
-  gms.forEach((m) => {
-    const la = lastSlot[m.a] === undefined ? -1 : lastSlot[m.a];
-    const lb = lastSlot[m.b] === undefined ? -1 : lastSlot[m.b];
+  gms.forEach((anchorMatch) => {
+    const la = lastSlot[anchorMatch.a] === undefined ? -1 : lastSlot[anchorMatch.a];
+    const lb = lastSlot[anchorMatch.b] === undefined ? -1 : lastSlot[anchorMatch.b];
     const s = Math.max(la, lb) + 1;
-    const roundLabel = `Round Robin | Group Round ${m.round}`;
-    const used = put(m, s, roundLabel);
-    lastSlot[m.a] = used;
-    lastSlot[m.b] = used;
+    const roundLabel = `Round Robin | Group Round ${anchorMatch.round}`;
+    const roundKey: SetupStageKey =
+      anchorMatch.round <= 1 ? 'G1' : anchorMatch.round === 2 ? 'G2' : 'G3';
+    const placedMatch = resolvedAnchorMap[anchorMatch.id] ?? anchorMatch;
+    const used = put(placedMatch, s, roundLabel, roundKey);
+    lastSlot[anchorMatch.a] = used;
+    lastSlot[anchorMatch.b] = used;
     if (labels[used] !== roundLabel) labels[used] = 'Round Robin | Group Stage';
   });
 
   let next = slots.length;
-  function placeStage(list: Omit<ScheduledMatch, 'slot' | 'court'>[], label: string) {
+  function placeStage(
+    list: Omit<ScheduledMatch, 'slot' | 'court'>[],
+    label: string,
+    stageKey: SetupStageKey
+  ) {
     let maxS = next;
     list.forEach((m) => {
-      maxS = Math.max(maxS, put(m, next, label));
+      maxS = Math.max(maxS, put(m, next, label, stageKey));
     });
     next = maxS + 1;
   }
 
   placeStage(
     [1, 2, 3, 4].map((i) => ({ id: `QF${i}`, stage: 'QF', label: `Quarterfinal #${i}` })),
-    'Quarter-finals'
+    'Quarter-finals',
+    'QF'
   );
   placeStage(
     [1, 2].map((i) => ({ id: `SF${i}`, stage: 'SF', label: `Semifinal #${i}` })),
-    'Semi-finals'
+    'Semi-finals',
+    'SF'
   );
   placeStage(
     [
       { id: 'F', stage: 'F', label: 'Final (1st place)' },
       { id: '3P', stage: '3P', label: 'Final (3rd place)' },
     ],
-    'Final and 3rd/4th place'
+    'Final and 3rd/4th place',
+    'F'
   );
 
   return { slots, labels, byId, matches };
@@ -779,6 +1044,84 @@ export function formatTime(start: string, len: number, slotIndex: number): strin
   const matchLen = Math.max(15, Number(len) || 90);
   const totalMins = ((parts[0] || 0) * 60 + (parts[1] || 0) + slotIndex * matchLen) % 1440;
   return `${String(Math.floor(totalMins / 60)).padStart(2, '0')}:${String(totalMins % 60).padStart(2, '0')}`;
+}
+
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+export function formatStageDate(isoDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return '';
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  if (Number.isNaN(dt.getTime())) return isoDate;
+  return `${SHORT_DAYS[dt.getDay()]}, ${d} ${SHORT_MONTHS[dt.getMonth()]} ${y}`;
+}
+
+export function resolveSlotSchedule(
+  sched: ScheduleData,
+  settings: ScheduleSettings,
+  stageSchedule: StageScheduleMap,
+  slotIndex: number
+): {
+  stageKey: SetupStageKey;
+  badge: string;
+  title: string;
+  sessionIndex: number;
+  sessionCount: number;
+  time: string;
+  date: string;
+  dateLabel: string;
+  venue: string;
+  courts: number[];
+  availableCourts: number;
+} {
+  const stageKey = getSlotStageKey(sched, slotIndex);
+  let stageFirstSlot = slotIndex;
+  let sessionCount = 0;
+  let sessionIndex = 0;
+  for (let i = 0; i < sched.slots.length; i++) {
+    if (getSlotStageKey(sched, i) === stageKey) {
+      if (sessionCount === 0) stageFirstSlot = i;
+      if (i === slotIndex) sessionIndex = sessionCount;
+      sessionCount++;
+    }
+  }
+  const offset = Math.max(0, slotIndex - stageFirstSlot);
+  const cfg = stageSchedule[stageKey];
+  const time = cfg?.time
+    ? formatTime(cfg.time, settings.len, offset)
+    : formatTime(settings.start, settings.len, slotIndex);
+  const date = cfg?.date ?? '';
+  const venue = cfg?.venue?.trim() ?? '';
+  const courts = cfg?.courts ? sanitizeCourtList(cfg.courts) : [];
+  const availableCourts = courts.length > 0 ? courts.length : settings.courts;
+  const meta = STAGE_LABELS[stageKey];
+  return {
+    stageKey,
+    badge: meta.badge,
+    title: meta.title,
+    sessionIndex,
+    sessionCount,
+    time,
+    date,
+    dateLabel: formatStageDate(date),
+    venue,
+    courts,
+    availableCourts,
+  };
 }
 
 export function getInitials(name: string): string {

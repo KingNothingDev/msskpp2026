@@ -9,6 +9,8 @@ import {
   createDefaultState,
   createEmptyQfDraw,
   isValidQfSeeds,
+  sanitizeGroupSchedule,
+  sanitizeStageSchedule,
 } from './tournament';
 
 export const DEMO_LS_KEY = 'baseline-open-demo-v1';
@@ -118,7 +120,9 @@ function parseTournamentSnapshot(raw: string | null): TournamentState | null {
         teams: s.teams,
         groups: s.groups,
         settings: s.settings,
+        stageSchedule: sanitizeStageSchedule(s.stageSchedule),
         results: s.results,
+        groupSchedule: sanitizeGroupSchedule(s.groupSchedule),
         qfSeeds: isValidQfSeeds(s.qfSeeds) ? s.qfSeeds : createDefaultQfSeeds(),
         qfDraw: validQfDraw ? s.qfDraw! : createEmptyQfDraw(),
         draw: s.draw,

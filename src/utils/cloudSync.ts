@@ -4,6 +4,7 @@ import {
   onSnapshot,
   serverTimestamp,
   setDoc,
+  updateDoc,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { OperationType, db, handleFirestoreError } from '../firebase';
@@ -21,12 +22,15 @@ import {
   createDefaultQfSeeds,
   createEmptyQfDraw,
   isValidQfSeeds,
+  sanitizeGroupSchedule,
+  sanitizeStageSchedule,
 } from './tournament';
 
 export const TOURNAMENT_DOC_PATH = 'tournaments/main';
 const MAX_TEAMS = 32;
 const MAX_GROUP_SIZE = 16;
 const MAX_RESULTS = 128;
+const MAX_GROUP_SCHEDULE = 128;
 
 interface FirestorePair {
   a: number;
@@ -50,18 +54,16 @@ export function serializeStateSignature(state: TournamentState): string {
     teams: state.teams,
     groups: state.groups,
     settings: state.settings,
+    stageSchedule: state.stageSchedule,
     results: state.results,
     qfSeeds: state.qfSeeds,
     qfDraw: state.qfDraw,
     draw: state.draw,
+    groupSchedule: state.groupSchedule ?? {},
   });
 }
 
-function toFirestoreTournamentPayload(
-  state: TournamentState,
-  uid: string,
-  existingCreatedAt: Timestamp | null
-) {
+function toFirestoreMutableFields(state: TournamentState, uid: string) {
   const safeName = (state.name.trim() || DEFAULT_TOURNAMENT_NAME).slice(0, 48);
 
   const safeTeams = state.teams.slice(0, MAX_TEAMS).map((team, idx) => ({
@@ -94,7 +96,13 @@ function toFirestoreTournamentPayload(
     safeResults[matchId] = { a: res.a, b: res.b, pairs };
   }
 
-  const safeQfSeeds = isValidQfSeeds(state.qfSeeds) ? state.qfSeeds : createDefaultQfSeeds();
+  const validQfSeeds = isValidQfSeeds(state.qfSeeds) ? state.qfSeeds : createDefaultQfSeeds();
+  const safeQfSeeds = {
+    QF1: [String(validQfSeeds.QF1[0]), String(validQfSeeds.QF1[1])],
+    QF2: [String(validQfSeeds.QF2[0]), String(validQfSeeds.QF2[1])],
+    QF3: [String(validQfSeeds.QF3[0]), String(validQfSeeds.QF3[1])],
+    QF4: [String(validQfSeeds.QF4[0]), String(validQfSeeds.QF4[1])],
+  };
   const safeQfDraw = {
     QF1: [state.qfDraw?.QF1?.[0] ?? null, state.qfDraw?.QF1?.[1] ?? null],
     QF2: [state.qfDraw?.QF2?.[0] ?? null, state.qfDraw?.QF2?.[1] ?? null],
@@ -106,18 +114,30 @@ function toFirestoreTournamentPayload(
     SF2: [state.draw?.SF2?.[0] ?? null, state.draw?.SF2?.[1] ?? null],
   };
 
+  const safeGroupSchedule: Record<string, string> = {};
+  const cleanedSchedule = sanitizeGroupSchedule(state.groupSchedule);
+  for (const [k, v] of Object.entries(cleanedSchedule).slice(0, MAX_GROUP_SCHEDULE)) {
+    const cleanKey = k.slice(0, 64);
+    const cleanVal = v.slice(0, 64);
+    if (cleanKey && cleanVal && cleanKey !== cleanVal) {
+      safeGroupSchedule[cleanKey] = cleanVal;
+    }
+  }
+
+  const safeStageSchedule = sanitizeStageSchedule(state.stageSchedule);
+
   return {
     name: safeName,
     teams: safeTeams,
     groups: safeGroups,
     settings: { courts: safeCourts, start: safeStart, len: safeLen },
+    stageSchedule: safeStageSchedule,
     results: safeResults,
     qfSeeds: safeQfSeeds,
     qfDraw: safeQfDraw,
     draw: safeDraw,
+    groupSchedule: safeGroupSchedule,
     updatedBy: uid,
-    createdAt: existingCreatedAt ?? serverTimestamp(),
-    updatedAt: serverTimestamp(),
   };
 }
 
@@ -199,10 +219,12 @@ export function fromFirestoreTournament(
         start: typeof rawSettings.start === 'string' ? rawSettings.start : '09:00',
         len: Number(rawSettings.len) || 90,
       },
+      stageSchedule: sanitizeStageSchedule(data.stageSchedule),
       results,
       qfSeeds: isValidQfSeeds(data.qfSeeds) ? data.qfSeeds : createDefaultQfSeeds(),
       qfDraw,
       draw,
+      groupSchedule: sanitizeGroupSchedule(data.groupSchedule),
     },
     createdAt,
   };
@@ -217,6 +239,7 @@ export function subscribeToTournament(
   return onSnapshot(
     ref,
     (snap) => {
+      if (snap.metadata.hasPendingWrites) return;
       if (!snap.exists()) {
         onEmpty();
         return;
@@ -239,16 +262,67 @@ export function subscribeToTournament(
 export async function saveTournamentToCloud(
   state: TournamentState,
   uid: string,
+  remoteExists: boolean,
   existingCreatedAt: Timestamp | null
 ): Promise<void> {
   const ref = doc(db, 'tournaments', 'main');
-  const payload = toFirestoreTournamentPayload(state, uid, existingCreatedAt);
+  const fields = toFirestoreMutableFields(state, uid);
+
+  const logWriteDiagnostics = () => {
+    console.error(
+      'Firestore Write Payload Diagnostics:',
+      JSON.stringify({
+        remoteExists,
+        hasExistingCreatedAt: Boolean(existingCreatedAt),
+        keys: Object.keys(fields),
+        nameLen: fields.name.length,
+        teamsCount: fields.teams.length,
+        firstTeam: fields.teams[0],
+        groupSizes: {
+          A: fields.groups.A.length,
+          B: fields.groups.B.length,
+          C: fields.groups.C.length,
+          D: fields.groups.D.length,
+        },
+        settings: fields.settings,
+        stageSchedule: fields.stageSchedule,
+        qfSeeds: fields.qfSeeds,
+        qfDraw: fields.qfDraw,
+        draw: fields.draw,
+        resultsCount: Object.keys(fields.results).length,
+        groupScheduleCount: Object.keys(fields.groupSchedule).length,
+        updatedByMatchesUid: fields.updatedBy === uid,
+      })
+    );
+  };
+
+  if (remoteExists) {
+    try {
+      await updateDoc(ref, {
+        ...fields,
+        updatedAt: serverTimestamp(),
+      });
+      return;
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      if (code !== 'not-found') {
+        logWriteDiagnostics();
+        handleFirestoreError(error, OperationType.UPDATE, TOURNAMENT_DOC_PATH);
+      }
+    }
+  }
+
   try {
-    await setDoc(ref, payload);
+    await setDoc(ref, {
+      ...fields,
+      createdAt: existingCreatedAt ?? serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
+    logWriteDiagnostics();
     handleFirestoreError(
       error,
-      existingCreatedAt ? OperationType.UPDATE : OperationType.CREATE,
+      remoteExists || existingCreatedAt ? OperationType.UPDATE : OperationType.CREATE,
       TOURNAMENT_DOC_PATH
     );
   }
