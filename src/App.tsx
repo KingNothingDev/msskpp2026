@@ -827,7 +827,7 @@ export default function App() {
             />
           )}
 
-          {tab === 'standings' && <StandingsView computed={computed} />}
+          {tab === 'standings' && <StandingsView computed={computed} groups={state.groups} />}
 
           {tab === 'bracket' && (
             <BracketView
