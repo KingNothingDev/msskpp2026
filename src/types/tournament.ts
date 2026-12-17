@@ -49,6 +49,7 @@ export interface StageScheduleConfig {
   time: string;
   venue: string;
   courts: number[];
+  matchCourts?: Record<string, number[]>;
 }
 
 export type StageScheduleMap = Record<SetupStageKey, StageScheduleConfig>;
@@ -105,6 +106,7 @@ export interface ScheduledMatch {
   b?: string;
   slot: number;
   court: number;
+  courts?: number[];
 }
 
 export interface ScheduleData {

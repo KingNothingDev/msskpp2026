@@ -81,12 +81,27 @@ const STAGE_META: {
   },
 ];
 
+function cloneMatchCourts(
+  matchCourts?: Record<string, number[]>
+): Record<string, number[]> | undefined {
+  if (!matchCourts) return undefined;
+  const entries = Object.entries(matchCourts);
+  if (entries.length === 0) return undefined;
+  const copy: Record<string, number[]> = {};
+  for (const [k, v] of entries) {
+    copy[k] = v.slice();
+  }
+  return copy;
+}
+
 function cloneStageEntry(entry: StageScheduleConfig): StageScheduleConfig {
+  const matchCourts = cloneMatchCourts(entry.matchCourts);
   return {
     date: entry.date,
     time: entry.time,
     venue: entry.venue,
     courts: entry.courts ? entry.courts.slice() : [],
+    ...(matchCourts ? { matchCourts } : {}),
   };
 }
 
@@ -106,7 +121,17 @@ function isStageEntryEqual(a: StageScheduleConfig, b: StageScheduleConfig): bool
   const bCourts = b.courts ?? [];
   if (a.date !== b.date || a.time !== b.time || a.venue !== b.venue) return false;
   if (aCourts.length !== bCourts.length) return false;
-  return aCourts.every((c, i) => c === bCourts[i]);
+  if (!aCourts.every((c, i) => c === bCourts[i])) return false;
+  const aMap = a.matchCourts ?? {};
+  const bMap = b.matchCourts ?? {};
+  const aKeys = Object.keys(aMap);
+  const bKeys = Object.keys(bMap);
+  if (aKeys.length !== bKeys.length) return false;
+  return aKeys.every((k) => {
+    const av = aMap[k] ?? [];
+    const bv = bMap[k] ?? [];
+    return av.length === bv.length && av.every((c, i) => c === bv[i]);
+  });
 }
 
 export function SetupView({

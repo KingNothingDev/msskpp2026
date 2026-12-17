@@ -6,6 +6,7 @@ import {
   GripVertical,
   Hash,
   MapPin,
+  Plus,
   SlidersHorizontal,
 } from 'lucide-react';
 import type {
@@ -14,9 +15,16 @@ import type {
   MatchInfo,
   ScheduleSettings,
   ScheduledMatch,
+  SetupStageKey,
   StageScheduleMap,
 } from '../types/tournament';
-import { resolveSlotSchedule } from '../utils/tournament';
+import {
+  formatMatchCourts,
+  getMatchCourts,
+  resolveSlotSchedule,
+} from '../utils/tournament';
+
+const COURT_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 interface ScheduleViewProps {
   settings: ScheduleSettings;
@@ -26,6 +34,7 @@ interface ScheduleViewProps {
   onUpdateSettings: (patch: Partial<ScheduleSettings>) => void;
   onOpenScore: (matchId: string) => void;
   onSwapGroupSchedule: (fromMatchId: string, toMatchId: string) => void;
+  onUpdateMatchCourts: (stageKey: SetupStageKey, matchId: string, nextCourts: number[]) => void;
   onOpenSetup: () => void;
 }
 
@@ -38,17 +47,22 @@ const DRAG_MIME = 'application/x-roundrobin-match';
 
 function MatchCard({
   match,
+  stageKey,
   info,
   teamMap,
   timeLabel,
   dateLabel,
   venue,
   isLocked,
+  otherCourtsInSlot,
+  isCourtPickerOpen,
   activeSource,
   isDraggingSelf,
   isSelectedSelf,
   isDropHover,
   onOpen,
+  onToggleCourtPicker,
+  onToggleMatchCourt,
   onDragStartCard,
   onDragEndCard,
   onDragOverCard,
@@ -58,17 +72,27 @@ function MatchCard({
   onClickWhileSwapping,
 }: {
   match: ScheduledMatch;
+  stageKey: SetupStageKey;
   info: MatchInfo;
   teamMap: Record<string, string>;
   timeLabel: string;
   dateLabel: string;
   venue: string;
   isLocked: boolean;
+  otherCourtsInSlot: Set<number>;
+  isCourtPickerOpen: boolean;
   activeSource: SwapSource | null;
   isDraggingSelf: boolean;
   isSelectedSelf: boolean;
   isDropHover: boolean;
   onOpen: (id: string) => void;
+  onToggleCourtPicker: (matchId: string) => void;
+  onToggleMatchCourt: (
+    stageKey: SetupStageKey,
+    matchId: string,
+    currentCourts: number[],
+    courtNum: number
+  ) => void;
   onDragStartCard: (e: DragEvent<HTMLDivElement>, matchId: string, group: GroupLetter) => void;
   onDragEndCard: () => void;
   onDragOverCard: (e: DragEvent<HTMLDivElement>, matchId: string, canAccept: boolean) => void;
@@ -80,6 +104,8 @@ function MatchCard({
   const ready = Boolean(info.a && info.b);
   const interactive = ready && !isLocked;
   const canDrag = !isLocked && match.stage === 'G' && Boolean(match.group);
+  const matchCourts = getMatchCourts(match);
+  const courtsLabel = formatMatchCourts(match);
   const isSameGroupTarget =
     canDrag &&
     Boolean(activeSource) &&
@@ -169,7 +195,7 @@ function MatchCard({
     <div
       role={interactive || isSameGroupTarget ? 'button' : undefined}
       tabIndex={interactive || isSameGroupTarget ? 0 : undefined}
-      draggable={canDrag}
+      draggable={canDrag && !isCourtPickerOpen}
       onClick={handleCardClick}
       onKeyDown={handleCardKeyDown}
       onDragStart={(e) => {
@@ -212,13 +238,81 @@ function MatchCard({
             </button>
           )}
           <span className="font-semibold text-[var(--court)] whitespace-nowrap">
-            Court {match.court}
+            {courtsLabel}
           </span>
+          {!isLocked && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleCourtPicker(match.id);
+              }}
+              aria-expanded={isCourtPickerOpen}
+              aria-label={`Add another court for ${match.label}`}
+              title="Add another court"
+              className={`inline-flex items-center justify-center w-5 h-5 rounded-full border transition-all active:scale-90 cursor-pointer shrink-0 ${
+                isCourtPickerOpen
+                  ? 'bg-[var(--court)] text-[var(--court-ink)] border-transparent shadow-xs'
+                  : 'bg-[var(--court-soft)] text-[var(--court)] border-[var(--court)]/25 hover:bg-[var(--court)] hover:text-[var(--court-ink)]'
+              }`}
+            >
+              <Plus className="w-3 h-3 stroke-[2.5]" aria-hidden="true" />
+            </button>
+          )}
         </span>
         <span className="text-[var(--muted)] truncate text-right">
           {match.label} · {timeLabel}
         </span>
       </span>
+
+      {!isLocked && isCourtPickerOpen && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          className="rounded-[14px] p-2.5 bg-[var(--input-bg)] border border-[var(--line)] flex flex-col gap-2"
+        >
+          <div className="flex items-center justify-between gap-2 text-[11.5px] font-semibold text-[var(--muted)]">
+            <span>Select courts</span>
+            <button
+              type="button"
+              onClick={() => onToggleCourtPicker(match.id)}
+              className="text-[var(--court)] hover:underline cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+          <div className="grid grid-cols-9 gap-1">
+            {COURT_CHOICES.map((num) => {
+              const selected = matchCourts.includes(num);
+              const usedElsewhere = !selected && otherCourtsInSlot.has(num);
+              return (
+                <button
+                  key={num}
+                  type="button"
+                  aria-pressed={selected}
+                  title={
+                    selected
+                      ? `Remove Court ${num}`
+                      : usedElsewhere
+                        ? `Add Court ${num} (also used in this slot)`
+                        : `Add Court ${num}`
+                  }
+                  onClick={() => onToggleMatchCourt(stageKey, match.id, matchCourts, num)}
+                  className={`h-7 rounded-[8px] text-[12px] font-bold tabular-nums border transition-all cursor-pointer active:scale-95 ${
+                    selected
+                      ? 'bg-[var(--court)] text-[var(--court-ink)] border-transparent shadow-xs'
+                      : usedElsewhere
+                        ? 'bg-white/60 dark:bg-slate-800/40 text-[var(--muted)]/75 border-[var(--line)] hover:border-[var(--court)]/50'
+                        : 'bg-white/95 dark:bg-slate-800/90 text-[var(--fg)] border-[var(--line)] hover:border-[var(--court)]/60'
+                  }`}
+                >
+                  {num}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {(dateLabel || venue) && (
         <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11.5px] font-medium text-[var(--muted)]">
@@ -285,29 +379,54 @@ export function ScheduleView({
   onUpdateSettings,
   onOpenScore,
   onSwapGroupSchedule,
+  onUpdateMatchCourts,
   onOpenSetup,
 }: ScheduleViewProps) {
   const { sched, info, teamMap } = computed;
   const [dragSource, setDragSource] = useState<SwapSource | null>(null);
   const [selectedSwap, setSelectedSwap] = useState<SwapSource | null>(null);
   const [hoverTargetId, setHoverTargetId] = useState<string | null>(null);
+  const [openCourtPickerId, setOpenCourtPickerId] = useState<string | null>(null);
 
   useEffect(() => {
     if (isLocked) {
       setDragSource(null);
       setSelectedSwap(null);
       setHoverTargetId(null);
+      setOpenCourtPickerId(null);
     }
   }, [isLocked]);
 
   useEffect(() => {
-    if (!selectedSwap) return;
+    if (!selectedSwap && !openCourtPickerId) return;
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') setSelectedSwap(null);
+      if (e.key === 'Escape') {
+        setSelectedSwap(null);
+        setOpenCourtPickerId(null);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedSwap]);
+  }, [selectedSwap, openCourtPickerId]);
+
+  const handleToggleCourtPicker = (matchId: string) => {
+    if (isLocked) return;
+    setOpenCourtPickerId((cur) => (cur === matchId ? null : matchId));
+  };
+
+  const handleToggleMatchCourt = (
+    stageKey: SetupStageKey,
+    matchId: string,
+    currentCourts: number[],
+    courtNum: number
+  ) => {
+    if (isLocked) return;
+    const exists = currentCourts.includes(courtNum);
+    const nextCourts = exists
+      ? currentCourts.filter((c) => c !== courtNum)
+      : [...currentCourts, courtNum].sort((a, b) => a - b);
+    onUpdateMatchCourts(stageKey, matchId, nextCourts);
+  };
 
   const activeSource = dragSource ?? selectedSwap;
 
@@ -491,8 +610,13 @@ export function ScheduleView({
           }
         }
 
-        const usedCourts = Array.from(new Set(list.map((m) => m.court))).sort((a, b) => a - b);
-        const displayCourts = slotMeta.courts.length > 0 ? slotMeta.courts : usedCourts;
+        const usedCourts = Array.from(
+          new Set(list.flatMap((m) => getMatchCourts(m)))
+        ).sort((a, b) => a - b);
+        const displayCourts =
+          slotMeta.courts.length > 0
+            ? Array.from(new Set([...slotMeta.courts, ...usedCourts])).sort((a, b) => a - b)
+            : usedCourts;
         const courtsText =
           displayCourts.length > 0
             ? `${displayCourts.length === 1 ? 'Court' : 'Courts'} ${displayCourts.join(', ')}`
@@ -572,30 +696,43 @@ export function ScheduleView({
             </header>
 
             <div className="grid grid-cols-[repeat(auto-fill,minmax(252px,1fr))] gap-3.5">
-              {list.map((match) => (
-                <MatchCard
-                  key={match.id}
-                  match={match}
-                  info={info[match.id]}
-                  teamMap={teamMap}
-                  timeLabel={timeStr}
-                  dateLabel={slotMeta.dateLabel}
-                  venue={slotMeta.venue}
-                  isLocked={isLocked}
-                  activeSource={activeSource}
-                  isDraggingSelf={dragSource?.matchId === match.id}
-                  isSelectedSelf={selectedSwap?.matchId === match.id}
-                  isDropHover={hoverTargetId === match.id}
-                  onOpen={onOpenScore}
-                  onDragStartCard={handleDragStartCard}
-                  onDragEndCard={handleDragEndCard}
-                  onDragOverCard={handleDragOverCard}
-                  onDragLeaveCard={handleDragLeaveCard}
-                  onDropCard={handleDropCard}
-                  onToggleSelectSwap={handleToggleSelectSwap}
-                  onClickWhileSwapping={handleClickWhileSwapping}
-                />
-              ))}
+              {list.map((match) => {
+                const otherCourtsInSlot = new Set<number>();
+                list.forEach((other) => {
+                  if (other.id !== match.id) {
+                    getMatchCourts(other).forEach((c) => otherCourtsInSlot.add(c));
+                  }
+                });
+                return (
+                  <MatchCard
+                    key={match.id}
+                    match={match}
+                    stageKey={slotMeta.stageKey}
+                    info={info[match.id]}
+                    teamMap={teamMap}
+                    timeLabel={timeStr}
+                    dateLabel={slotMeta.dateLabel}
+                    venue={slotMeta.venue}
+                    isLocked={isLocked}
+                    otherCourtsInSlot={otherCourtsInSlot}
+                    isCourtPickerOpen={openCourtPickerId === match.id}
+                    activeSource={activeSource}
+                    isDraggingSelf={dragSource?.matchId === match.id}
+                    isSelectedSelf={selectedSwap?.matchId === match.id}
+                    isDropHover={hoverTargetId === match.id}
+                    onOpen={onOpenScore}
+                    onToggleCourtPicker={handleToggleCourtPicker}
+                    onToggleMatchCourt={handleToggleMatchCourt}
+                    onDragStartCard={handleDragStartCard}
+                    onDragEndCard={handleDragEndCard}
+                    onDragOverCard={handleDragOverCard}
+                    onDragLeaveCard={handleDragLeaveCard}
+                    onDropCard={handleDropCard}
+                    onToggleSelectSwap={handleToggleSelectSwap}
+                    onClickWhileSwapping={handleClickWhileSwapping}
+                  />
+                );
+              })}
             </div>
           </section>
         );

@@ -527,6 +527,39 @@ export default function App() {
     showToast(`Rescheduled Group ${res.group} matches.`);
   };
 
+  const handleUpdateMatchCourts = (
+    stageKey: SetupStageKey,
+    matchId: string,
+    nextCourts: number[]
+  ) => {
+    if (isLocked) return;
+    const cleanCourts = Array.from(
+      new Set(nextCourts.filter((n) => Number.isInteger(n) && n >= 1 && n <= 9))
+    ).sort((a, b) => a - b);
+    if (cleanCourts.length === 0) {
+      showToast('Each match must have at least one court.');
+      return;
+    }
+
+    setState((prev) => {
+      const stageCfg = prev.stageSchedule[stageKey];
+      const nextMatchCourts = {
+        ...(stageCfg.matchCourts ?? {}),
+        [matchId]: cleanCourts,
+      };
+      return {
+        ...prev,
+        stageSchedule: {
+          ...prev.stageSchedule,
+          [stageKey]: {
+            ...stageCfg,
+            matchCourts: nextMatchCourts,
+          },
+        },
+      };
+    });
+  };
+
   const handleResetScores = () => {
     if (isLocked) return;
     askConfirm('reset', hasScores, () => {
@@ -823,6 +856,7 @@ export default function App() {
               onUpdateSettings={handleUpdateSettings}
               onOpenScore={handleOpenScore}
               onSwapGroupSchedule={handleSwapGroupSchedule}
+              onUpdateMatchCourts={handleUpdateMatchCourts}
               onOpenSetup={() => handleSelectTab('setup')}
             />
           )}

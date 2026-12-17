@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import type { MatchInfo, PairScore, ScheduledMatch } from '../types/tournament';
-import { DOUBLES_PAIR_COUNT, validateFiveDoublesScore } from '../utils/tournament';
+import {
+  DOUBLES_PAIR_COUNT,
+  DOUBLES_PAIR_LABELS,
+  formatMatchCourts,
+  validateFiveDoublesScore,
+} from '../utils/tournament';
 
 interface ScoreDialogProps {
   match: ScheduledMatch;
@@ -109,7 +114,7 @@ export function ScoreDialog({
               {match.label}
             </h2>
             <p className="mt-0.5 text-[13px] font-medium text-[var(--muted)] tabular-nums">
-              Court {match.court} · {timeLabel} · 5 doubles pairs (8-game pro set)
+              {formatMatchCourts(match)} · {timeLabel} · 5 doubles pairs (8-game pro set)
             </p>
           </div>
           <button
@@ -151,39 +156,42 @@ export function ScoreDialog({
             {teamBName}
           </span>
 
-          {Array.from({ length: DOUBLES_PAIR_COUNT }, (_, k) => (
-            <div key={k} className="contents">
-              <label
-                htmlFor={`d${k}a`}
-                className="text-[14px] font-semibold text-[var(--muted)] whitespace-nowrap pr-1"
-              >
-                Doubles {k + 1}
-              </label>
-              <input
-                ref={k === 0 ? firstInputRef : undefined}
-                id={`d${k}a`}
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={99}
-                value={values[k][0]}
-                onChange={(e) => updateCell(k, 0, e.target.value)}
-                aria-label={`Doubles ${k + 1} games, ${teamAName}`}
-                className="ios-input w-full min-w-0 min-h-[44px] px-3 py-2 rounded-[14px] text-[16px] font-semibold text-[var(--fg)] text-center tabular-nums"
-              />
-              <input
-                id={`d${k}b`}
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={99}
-                value={values[k][1]}
-                onChange={(e) => updateCell(k, 1, e.target.value)}
-                aria-label={`Doubles ${k + 1} games, ${teamBName}`}
-                className="ios-input w-full min-w-0 min-h-[44px] px-3 py-2 rounded-[14px] text-[16px] font-semibold text-[var(--fg)] text-center tabular-nums"
-              />
-            </div>
-          ))}
+          {Array.from({ length: DOUBLES_PAIR_COUNT }, (_, k) => {
+            const pairLabel = DOUBLES_PAIR_LABELS[k] ?? `Doubles ${k + 1}`;
+            return (
+              <div key={k} className="contents">
+                <label
+                  htmlFor={`d${k}a`}
+                  className="text-[14px] font-semibold text-[var(--muted)] whitespace-nowrap pr-1"
+                >
+                  {pairLabel}
+                </label>
+                <input
+                  ref={k === 0 ? firstInputRef : undefined}
+                  id={`d${k}a`}
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={99}
+                  value={values[k][0]}
+                  onChange={(e) => updateCell(k, 0, e.target.value)}
+                  aria-label={`${pairLabel} games, ${teamAName}`}
+                  className="ios-input w-full min-w-0 min-h-[44px] px-3 py-2 rounded-[14px] text-[16px] font-semibold text-[var(--fg)] text-center tabular-nums"
+                />
+                <input
+                  id={`d${k}b`}
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={99}
+                  value={values[k][1]}
+                  onChange={(e) => updateCell(k, 1, e.target.value)}
+                  aria-label={`${pairLabel} games, ${teamBName}`}
+                  className="ios-input w-full min-w-0 min-h-[44px] px-3 py-2 rounded-[14px] text-[16px] font-semibold text-[var(--fg)] text-center tabular-nums"
+                />
+              </div>
+            );
+          })}
         </div>
 
         <p className="text-[13px] text-[var(--muted)] leading-relaxed">

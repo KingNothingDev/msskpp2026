@@ -334,6 +334,33 @@ export function sanitizeCourtList(raw: unknown): number[] {
   return Array.from(seen).sort((a, b) => a - b);
 }
 
+export function sanitizeMatchCourts(raw: unknown): Record<string, number[]> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out: Record<string, number[]> = {};
+  let count = 0;
+  for (const [matchId, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= 64) break;
+    const cleanId = String(matchId || '').trim().slice(0, 32);
+    if (!cleanId) continue;
+    const list = sanitizeCourtList(val);
+    if (list.length > 0) {
+      out[cleanId] = list;
+      count++;
+    }
+  }
+  return out;
+}
+
+export function getMatchCourts(match: Pick<ScheduledMatch, 'court' | 'courts'>): number[] {
+  const list = match.courts && match.courts.length > 0 ? sanitizeCourtList(match.courts) : [];
+  return list.length > 0 ? list : [match.court];
+}
+
+export function formatMatchCourts(match: Pick<ScheduledMatch, 'court' | 'courts'>): string {
+  const list = getMatchCourts(match);
+  return `${list.length === 1 ? 'Court' : 'Courts'} ${list.join(', ')}`;
+}
+
 function sanitizeStageEntry(entry: unknown): StageScheduleConfig {
   if (!entry || typeof entry !== 'object') {
     return { date: '', time: '', venue: '', courts: [] };
@@ -342,11 +369,14 @@ function sanitizeStageEntry(entry: unknown): StageScheduleConfig {
   const rawDate = typeof e.date === 'string' ? e.date.trim() : '';
   const rawTime = typeof e.time === 'string' ? e.time.trim() : '';
   const rawVenue = typeof e.venue === 'string' ? e.venue.slice(0, 80) : '';
+  const matchCourts = sanitizeMatchCourts(e.matchCourts);
+  const hasMatchCourts = Object.keys(matchCourts).length > 0;
   return {
     date: /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : '',
     time: /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(rawTime) ? rawTime : '',
     venue: rawVenue,
     courts: sanitizeCourtList(e.courts),
+    ...(hasMatchCourts ? { matchCourts } : {}),
   };
 }
 
@@ -558,6 +588,7 @@ export function groupMatches(groups: GroupsMap, L: GroupLetter): RawGroupMatch[]
 }
 
 export const DOUBLES_PAIR_COUNT = 5;
+export const DOUBLES_PAIR_LABELS = ['OP 1', 'OP 2', 'VET 1', 'VET 2', 'VET 3'] as const;
 export const PAIRS_TO_WIN = 3;
 
 export function evalResult(
@@ -792,10 +823,14 @@ export function buildSchedule(state: TournamentState): ScheduleData {
       s++;
     }
     slots[s] = slots[s] || [];
+    const defaultCourt = courtPool[slots[s].length] ?? slots[s].length + 1;
+    const savedCourts = sanitizeCourtList(state.stageSchedule?.[stageKey]?.matchCourts?.[m.id]);
+    const assignedCourts = savedCourts.length > 0 ? savedCourts : [defaultCourt];
     const scheduled: ScheduledMatch = {
       ...m,
       slot: s,
-      court: courtPool[slots[s].length] ?? slots[s].length + 1,
+      court: assignedCourts[0],
+      courts: assignedCourts,
     };
     slots[s].push(scheduled);
     if (!labels[s]) labels[s] = label;
@@ -1162,6 +1197,7 @@ export function validateFiveDoublesScore(
   let pairsB = 0;
 
   for (let k = 0; k < DOUBLES_PAIR_COUNT; k++) {
+    const pairLabel = DOUBLES_PAIR_LABELS[k] ?? `Doubles ${k + 1}`;
     const a = (rawValues[k]?.[0] ?? '').trim();
     const b = (rawValues[k]?.[1] ?? '').trim();
     if (a === '' && b === '') {
@@ -1169,15 +1205,15 @@ export function validateFiveDoublesScore(
       continue;
     }
     if (a === '' || b === '') {
-      return { ok: false, error: `Doubles ${k + 1} needs a score for both teams.` };
+      return { ok: false, error: `${pairLabel} needs a score for both teams.` };
     }
     const x = parseInt(a, 10);
     const y = parseInt(b, 10);
     if (Number.isNaN(x) || Number.isNaN(y) || x < 0 || y < 0 || String(x) !== a || String(y) !== b) {
-      return { ok: false, error: `Doubles ${k + 1} has a score that is not a valid number.` };
+      return { ok: false, error: `${pairLabel} has a score that is not a valid number.` };
     }
     if (x === y) {
-      return { ok: false, error: `Doubles ${k + 1} cannot end in a tie.` };
+      return { ok: false, error: `${pairLabel} cannot end in a tie.` };
     }
     if (x > y) pairsA++;
     else pairsB++;
