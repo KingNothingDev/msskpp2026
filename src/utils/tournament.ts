@@ -23,6 +23,11 @@ import type {
   StageScheduleMap,
   StandingRow,
   TabId,
+  Tier2MatchId,
+  Tier2SeedCode,
+  Tier2SeedDraw,
+  Tier2SlotKey,
+  Tier2StageSchedule,
   TournamentState,
 } from '../types/tournament';
 
@@ -67,7 +72,14 @@ export const STAGE_LABELS: Record<
   },
 };
 export const MIN_TEAMS = 8;
-export const TABS: TabId[] = ['schedule', 'standings', 'bracket', 'teams', 'setup'];
+export const TABS: TabId[] = [
+  'schedule',
+  'standings',
+  'bracket',
+  'bracket-tier2',
+  'teams',
+  'setup',
+];
 export const SLOTS: SlotKey[] = ['SF1.0', 'SF1.1', 'SF2.0', 'SF2.1'];
 export const QF_SLOTS: QFSlotKey[] = [
   'QF1.0',
@@ -150,6 +162,67 @@ export function swapQfSeedSlots(
   next[fromQf][fromIdx] = next[toQf][toIdx];
   next[toQf][toIdx] = tmp;
   return next;
+}
+
+export const TIER2_SEED_CODES: Tier2SeedCode[] = ['A3', 'B3', 'C3', 'D3'];
+
+export function createDefaultTier2Seeds(): Tier2SeedDraw {
+  return {
+    T2SF1: ['A3', 'B3'],
+    T2SF2: ['C3', 'D3'],
+  };
+}
+
+export function isValidTier2Seeds(seeds: unknown): seeds is Tier2SeedDraw {
+  if (!seeds || typeof seeds !== 'object') return false;
+  const s = seeds as Partial<Tier2SeedDraw>;
+  const sfs = [s.T2SF1, s.T2SF2];
+  if (!sfs.every((pair) => Array.isArray(pair) && pair.length === 2)) return false;
+  const flat = sfs.flat();
+  if (flat.length !== TIER2_SEED_CODES.length) return false;
+  const unique = new Set(flat);
+  return TIER2_SEED_CODES.every((code) => unique.has(code));
+}
+
+export function parseTier2Seed(code: Tier2SeedCode): {
+  group: GroupLetter;
+  rank: number;
+  label: string;
+} {
+  const group = code[0] as GroupLetter;
+  return {
+    group,
+    rank: 2,
+    label: `3rd from Group ${group}`,
+  };
+}
+
+export function swapTier2SeedSlots(
+  seeds: Tier2SeedDraw,
+  from: Tier2SlotKey,
+  to: Tier2SlotKey
+): Tier2SeedDraw {
+  if (from === to) return seeds;
+  const next: Tier2SeedDraw = {
+    T2SF1: [seeds.T2SF1[0], seeds.T2SF1[1]],
+    T2SF2: [seeds.T2SF2[0], seeds.T2SF2[1]],
+  };
+  const [fromSf, fromIdxStr] = from.split('.') as ['T2SF1' | 'T2SF2', string];
+  const [toSf, toIdxStr] = to.split('.') as ['T2SF1' | 'T2SF2', string];
+  const fromIdx = Number(fromIdxStr);
+  const toIdx = Number(toIdxStr);
+  const tmp = next[fromSf][fromIdx];
+  next[fromSf][fromIdx] = next[toSf][toIdx];
+  next[toSf][toIdx] = tmp;
+  return next;
+}
+
+export function shuffleTier2Seeds(): Tier2SeedDraw {
+  const candidate = shuffle(TIER2_SEED_CODES);
+  return {
+    T2SF1: [candidate[0], candidate[1]],
+    T2SF2: [candidate[2], candidate[3]],
+  };
 }
 
 export const DEFAULT_TEAM_NAMES = [
@@ -361,6 +434,19 @@ export function formatMatchCourts(match: Pick<ScheduledMatch, 'court' | 'courts'
   return `${list.length === 1 ? 'Court' : 'Courts'} ${list.join(', ')}`;
 }
 
+export function sanitizeTier2StageSchedule(raw: unknown): Tier2StageSchedule | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const e = raw as Partial<Tier2StageSchedule>;
+  const rawDate = typeof e.date === 'string' ? e.date.trim() : '';
+  const rawTime = typeof e.time === 'string' ? e.time.trim() : '';
+  const rawVenue = typeof e.venue === 'string' ? e.venue.slice(0, 80) : '';
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : '';
+  const time = /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(rawTime) ? rawTime : '';
+  const courts = sanitizeCourtList(e.courts);
+  if (!date && !time && !rawVenue.trim() && courts.length === 0) return undefined;
+  return { date, time, venue: rawVenue, courts };
+}
+
 function sanitizeStageEntry(entry: unknown): StageScheduleConfig {
   if (!entry || typeof entry !== 'object') {
     return { date: '', time: '', venue: '', courts: [] };
@@ -371,12 +457,21 @@ function sanitizeStageEntry(entry: unknown): StageScheduleConfig {
   const rawVenue = typeof e.venue === 'string' ? e.venue.slice(0, 80) : '';
   const matchCourts = sanitizeMatchCourts(e.matchCourts);
   const hasMatchCourts = Object.keys(matchCourts).length > 0;
+  const validTier2Seeds = isValidTier2Seeds(e.tier2Seeds)
+    ? {
+        T2SF1: [e.tier2Seeds.T2SF1[0], e.tier2Seeds.T2SF1[1]] as [Tier2SeedCode, Tier2SeedCode],
+        T2SF2: [e.tier2Seeds.T2SF2[0], e.tier2Seeds.T2SF2[1]] as [Tier2SeedCode, Tier2SeedCode],
+      }
+    : undefined;
+  const tier2Schedule = sanitizeTier2StageSchedule(e.tier2Schedule);
   return {
     date: /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : '',
     time: /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(rawTime) ? rawTime : '',
     venue: rawVenue,
     courts: sanitizeCourtList(e.courts),
     ...(hasMatchCourts ? { matchCourts } : {}),
+    ...(validTier2Seeds ? { tier2Seeds: validTier2Seeds } : {}),
+    ...(tier2Schedule ? { tier2Schedule } : {}),
   };
 }
 
@@ -1022,6 +1117,123 @@ export function computeTournament(state: TournamentState): ComputedTournament {
     lb: 'Loser of Semifinal #2',
   };
 
+  // --- Tier-2 Knockout (3rd-placed teams from Groups A-D: SF -> Final & 3rd/4th) ---
+  const activeTier2Seeds = isValidTier2Seeds(state.stageSchedule?.SF?.tier2Seeds)
+    ? state.stageSchedule.SF.tier2Seeds!
+    : createDefaultTier2Seeds();
+
+  const sfSlotRef = sched.byId.SF1?.slot ?? Math.max(0, sched.slots.length - 2);
+  const fSlotRef = sched.byId.F?.slot ?? Math.max(0, sched.slots.length - 1);
+  const t2SfCustomCourts = sanitizeCourtList(state.stageSchedule?.SF?.tier2Schedule?.courts);
+  const t2FCustomCourts = sanitizeCourtList(state.stageSchedule?.F?.tier2Schedule?.courts);
+  const t2SfFallback = sanitizeCourtList(state.stageSchedule?.SF?.courts);
+  const t2FFallback = sanitizeCourtList(state.stageSchedule?.F?.courts);
+
+  const splitTier2Courts = (
+    custom: number[],
+    fallback: number[],
+    defaultFirst: number,
+    defaultSecond: number
+  ): [number[], number[]] => {
+    if (custom.length === 1) return [[custom[0]], [custom[0]]];
+    if (custom.length >= 2) {
+      const mid = Math.ceil(custom.length / 2);
+      return [custom.slice(0, mid), custom.slice(mid)];
+    }
+    const c1 = fallback[2] ?? fallback[0] ?? defaultFirst;
+    const c2 = fallback[3] ?? fallback[1] ?? defaultSecond;
+    return [[c1], [c2]];
+  };
+
+  const [t2Sf1Courts, t2Sf2Courts] = splitTier2Courts(t2SfCustomCourts, t2SfFallback, 3, 4);
+  const [t2F1Courts, t2F2Courts] = splitTier2Courts(t2FCustomCourts, t2FFallback, 3, 4);
+
+  const tier2Matches: ScheduledMatch[] = [
+    {
+      id: 'T2SF1',
+      stage: 'SF',
+      label: 'Tier-2 Semifinal #1',
+      slot: sfSlotRef,
+      court: t2Sf1Courts[0],
+      courts: t2Sf1Courts,
+    },
+    {
+      id: 'T2SF2',
+      stage: 'SF',
+      label: 'Tier-2 Semifinal #2',
+      slot: sfSlotRef,
+      court: t2Sf2Courts[0],
+      courts: t2Sf2Courts,
+    },
+    {
+      id: 'T2F',
+      stage: 'F',
+      label: 'Tier-2 Final (1st place)',
+      slot: fSlotRef,
+      court: t2F1Courts[0],
+      courts: t2F1Courts,
+    },
+    {
+      id: 'T23P',
+      stage: '3P',
+      label: 'Tier-2 3rd/4th placing',
+      slot: fSlotRef,
+      court: t2F2Courts[0],
+      courts: t2F2Courts,
+    },
+  ];
+
+  const tier2ById = {} as Record<Tier2MatchId, ScheduledMatch>;
+  tier2Matches.forEach((m) => {
+    tier2ById[m.id as Tier2MatchId] = m;
+  });
+
+  const tier2Info = {} as Record<Tier2MatchId, MatchInfo>;
+  const tier2Qualifiers: string[] = [];
+
+  (['T2SF1', 'T2SF2'] as const).forEach((id) => {
+    const [seedA, seedB] = activeTier2Seeds[id];
+    const pa = parseTier2Seed(seedA);
+    const pb = parseTier2Seed(seedB);
+    const a = qualifier(pa.group, pa.rank);
+    const b = qualifier(pb.group, pb.rank);
+    if (a) tier2Qualifiers.push(a);
+    if (b) tier2Qualifiers.push(b);
+    const entry: MatchInfo = {
+      a,
+      b,
+      res: a && b ? evalResult(state.results, id, a, b) : null,
+      la: pa.label,
+      lb: pb.label,
+      seedA,
+      seedB,
+    };
+    tier2Info[id] = entry;
+    info[id] = entry;
+  });
+
+  const t2fa = winnerOf(tier2Info.T2SF1);
+  const t2fb = winnerOf(tier2Info.T2SF2);
+  tier2Info.T2F = {
+    a: t2fa,
+    b: t2fb,
+    res: t2fa && t2fb ? evalResult(state.results, 'T2F', t2fa, t2fb) : null,
+    la: 'Winner of Tier-2 Semifinal #1',
+    lb: 'Winner of Tier-2 Semifinal #2',
+  };
+  info.T2F = tier2Info.T2F;
+
+  const t2ta = loserOf(tier2Info.T2SF1);
+  const t2tb = loserOf(tier2Info.T2SF2);
+  tier2Info.T23P = {
+    a: t2ta,
+    b: t2tb,
+    res: t2ta && t2tb ? evalResult(state.results, 'T23P', t2ta, t2tb) : null,
+    la: 'Loser of Tier-2 Semifinal #1',
+    lb: 'Loser of Tier-2 Semifinal #2',
+  };
+  info.T23P = tier2Info.T23P;
+
   const countDone = (ids: string[]) => ids.filter((id) => Boolean(info[id]?.res)).length;
   const gIds = sched.matches.filter((m) => m.stage === 'G').map((m) => m.id);
   const counts = {
@@ -1058,6 +1270,19 @@ export function computeTournament(state: TournamentState): ComputedTournament {
       second: loserOf(info.F),
       third: winnerOf(info['3P']),
       fourth: loserOf(info['3P']),
+    },
+    tier2: {
+      seeds: activeTier2Seeds,
+      qualifiers: tier2Qualifiers,
+      matches: tier2Matches,
+      byId: tier2ById,
+      info: tier2Info,
+      podium: {
+        first: winnerOf(tier2Info.T2F),
+        second: loserOf(tier2Info.T2F),
+        third: winnerOf(tier2Info.T23P),
+        fourth: loserOf(tier2Info.T23P),
+      },
     },
     syncedQfDraw,
     syncedDraw,
@@ -1156,6 +1381,46 @@ export function resolveSlotSchedule(
     venue,
     courts,
     availableCourts,
+  };
+}
+
+export function resolveTier2StageMeta(
+  sched: ScheduleData,
+  settings: ScheduleSettings,
+  stageSchedule: StageScheduleMap,
+  stageKey: 'SF' | 'F'
+): {
+  date: string;
+  dateLabel: string;
+  time: string;
+  venue: string;
+  courts: number[];
+  hasCustom: boolean;
+} {
+  const slotRef =
+    stageKey === 'SF'
+      ? sched.byId.SF1?.slot ?? Math.max(0, sched.slots.length - 2)
+      : sched.byId.F?.slot ?? Math.max(0, sched.slots.length - 1);
+  const baseMeta = resolveSlotSchedule(sched, settings, stageSchedule, slotRef);
+  const custom = stageSchedule[stageKey]?.tier2Schedule;
+  const date = custom?.date || baseMeta.date;
+  const time = custom?.time || baseMeta.time;
+  const venue = custom?.venue?.trim() ? custom.venue.trim() : baseMeta.venue;
+  const customCourts = custom?.courts ? sanitizeCourtList(custom.courts) : [];
+  const fallbackCourts =
+    baseMeta.courts.length >= 4
+      ? [baseMeta.courts[2], baseMeta.courts[3]]
+      : baseMeta.courts.length >= 2
+        ? [baseMeta.courts[0], baseMeta.courts[1]]
+        : [3, 4];
+  const courts = customCourts.length > 0 ? customCourts : fallbackCourts;
+  return {
+    date,
+    dateLabel: formatStageDate(date),
+    time,
+    venue,
+    courts,
+    hasCustom: Boolean(custom),
   };
 }
 

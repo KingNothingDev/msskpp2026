@@ -96,12 +96,34 @@ function cloneMatchCourts(
 
 function cloneStageEntry(entry: StageScheduleConfig): StageScheduleConfig {
   const matchCourts = cloneMatchCourts(entry.matchCourts);
+  const tier2Seeds = entry.tier2Seeds
+    ? {
+        T2SF1: [entry.tier2Seeds.T2SF1[0], entry.tier2Seeds.T2SF1[1]] as [
+          typeof entry.tier2Seeds.T2SF1[0],
+          typeof entry.tier2Seeds.T2SF1[1],
+        ],
+        T2SF2: [entry.tier2Seeds.T2SF2[0], entry.tier2Seeds.T2SF2[1]] as [
+          typeof entry.tier2Seeds.T2SF2[0],
+          typeof entry.tier2Seeds.T2SF2[1],
+        ],
+      }
+    : undefined;
+  const tier2Schedule = entry.tier2Schedule
+    ? {
+        date: entry.tier2Schedule.date,
+        time: entry.tier2Schedule.time,
+        venue: entry.tier2Schedule.venue,
+        courts: entry.tier2Schedule.courts ? entry.tier2Schedule.courts.slice() : [],
+      }
+    : undefined;
   return {
     date: entry.date,
     time: entry.time,
     venue: entry.venue,
     courts: entry.courts ? entry.courts.slice() : [],
     ...(matchCourts ? { matchCourts } : {}),
+    ...(tier2Seeds ? { tier2Seeds } : {}),
+    ...(tier2Schedule ? { tier2Schedule } : {}),
   };
 }
 
@@ -127,11 +149,41 @@ function isStageEntryEqual(a: StageScheduleConfig, b: StageScheduleConfig): bool
   const aKeys = Object.keys(aMap);
   const bKeys = Object.keys(bMap);
   if (aKeys.length !== bKeys.length) return false;
-  return aKeys.every((k) => {
-    const av = aMap[k] ?? [];
-    const bv = bMap[k] ?? [];
-    return av.length === bv.length && av.every((c, i) => c === bv[i]);
-  });
+  if (
+    !aKeys.every((k) => {
+      const av = aMap[k] ?? [];
+      const bv = bMap[k] ?? [];
+      return av.length === bv.length && av.every((c, i) => c === bv[i]);
+    })
+  ) {
+    return false;
+  }
+  const aT2 = a.tier2Seeds;
+  const bT2 = b.tier2Seeds;
+  if (Boolean(aT2) !== Boolean(bT2)) return false;
+  if (
+    aT2 &&
+    bT2 &&
+    (aT2.T2SF1[0] !== bT2.T2SF1[0] ||
+      aT2.T2SF1[1] !== bT2.T2SF1[1] ||
+      aT2.T2SF2[0] !== bT2.T2SF2[0] ||
+      aT2.T2SF2[1] !== bT2.T2SF2[1])
+  ) {
+    return false;
+  }
+  const aSched = a.tier2Schedule;
+  const bSched = b.tier2Schedule;
+  if (!aSched && !bSched) return true;
+  if (!aSched || !bSched) return false;
+  const aSC = aSched.courts ?? [];
+  const bSC = bSched.courts ?? [];
+  return (
+    aSched.date === bSched.date &&
+    aSched.time === bSched.time &&
+    aSched.venue === bSched.venue &&
+    aSC.length === bSC.length &&
+    aSC.every((c, i) => c === bSC[i])
+  );
 }
 
 export function SetupView({

@@ -10,6 +10,7 @@ import { ScoreDialog } from './components/ScoreDialog';
 import { SetupView } from './components/SetupView';
 import { StandingsView } from './components/StandingsView';
 import { TeamsView } from './components/TeamsView';
+import { Tier2BracketView } from './components/Tier2BracketView';
 import { UnlockDialog } from './components/UnlockDialog';
 import { auth } from './firebase';
 import {
@@ -30,6 +31,9 @@ import type {
   StageScheduleConfig,
   StageScheduleMap,
   TabId,
+  Tier2MatchId,
+  Tier2SlotKey,
+  Tier2StageSchedule,
   TournamentState,
 } from './types/tournament';
 import {
@@ -40,6 +44,7 @@ import {
   THEME_KEY,
   computeTournament,
   createDefaultQfSeeds,
+  createDefaultTier2Seeds,
   createEmptyQfDraw,
   dealGroups,
   generateSampleSets,
@@ -49,14 +54,17 @@ import {
   nextTeamId,
   removeTeamFromGroups,
   resolveSlotSchedule,
+  resolveTier2StageMeta,
   saveState,
   setSlotValue,
   shuffle,
   shuffleQuarterFinalsSeeds,
   shuffleSemiFinalsDraw,
+  shuffleTier2Seeds,
   smallestGroup,
   swapGroupScheduleMatches,
   swapQfSeedSlots,
+  swapTier2SeedSlots,
 } from './utils/tournament';
 
 type ArmedKey = 'reset' | 'deal' | 'rand' | null;
@@ -77,10 +85,11 @@ function getInitialDark(): boolean {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
 }
 
-const TAB_ITEMS: { id: TabId; label: string; Icon: typeof Calendar }[] = [
+const TAB_ITEMS: { id: TabId; label: string; mobileLabel?: string; Icon: typeof Calendar }[] = [
   { id: 'schedule', label: 'Schedule', Icon: Calendar },
   { id: 'standings', label: 'Standings', Icon: Trophy },
   { id: 'bracket', label: 'Bracket', Icon: GitBranch },
+  { id: 'bracket-tier2', label: 'Bracket (Tier-2)', mobileLabel: 'Tier-2', Icon: GitBranch },
   { id: 'teams', label: 'Teams', Icon: Users },
   { id: 'setup', label: 'Setup', Icon: SlidersHorizontal },
 ];
@@ -606,9 +615,59 @@ export default function App() {
     });
   };
 
+  const fillTier2NextRound = (): boolean => {
+    const t2Info = computed.tier2.info;
+    const t2SfIds = (['T2SF1', 'T2SF2'] as const).filter(
+      (id) => t2Info[id].a && t2Info[id].b && !t2Info[id].res
+    );
+    const t2FinalIds = (['T2F', 'T23P'] as const).filter(
+      (id) => t2Info[id].a && t2Info[id].b && !t2Info[id].res
+    );
+    const targetIds = t2SfIds.length > 0 ? t2SfIds : t2FinalIds;
+    if (targetIds.length === 0) return false;
+
+    const nextResults = { ...state.results };
+    targetIds.forEach((id) => {
+      const mInfo = t2Info[id];
+      if (mInfo.a && mInfo.b) {
+        nextResults[id] = { a: mInfo.a, b: mInfo.b, sets: generateSampleSets() };
+      }
+    });
+
+    setState((prev) => ({
+      ...prev,
+      results: nextResults,
+    }));
+
+    showToast(
+      `Filled ${targetIds.length} Tier-2 match${targetIds.length > 1 ? 'es' : ''} (5 pairs · 8-game pro set).`
+    );
+    return true;
+  };
+
+  const handleFillTier2Stage = () => {
+    if (isLocked) return;
+    if (fillTier2NextRound()) return;
+    const t2Info = computed.tier2.info;
+    const allTier2Done = Boolean(
+      t2Info.T2SF1.res && t2Info.T2SF2.res && t2Info.T2F.res && t2Info.T23P.res
+    );
+    showToast(
+      allTier2Done
+        ? 'All Tier-2 matches have been played.'
+        : 'Finish round-robin group matches first so 3rd-placed teams qualify for Tier-2.'
+    );
+  };
+
   const handleFillStage = () => {
     if (isLocked) return;
+
+    if (tab === 'bracket-tier2' && fillTier2NextRound()) {
+      return;
+    }
+
     if (computed.stage === 'done') {
+      if (fillTier2NextRound()) return;
       showToast('Every match has been played.');
       return;
     }
@@ -631,8 +690,8 @@ export default function App() {
         : computed.stage === 'QF'
           ? ['QF1', 'QF2', 'QF3', 'QF4']
           : computed.stage === 'SF'
-            ? ['SF1', 'SF2']
-            : ['F', '3P'];
+            ? ['SF1', 'SF2', 'T2SF1', 'T2SF2']
+            : ['F', '3P', 'T2F', 'T23P'];
 
     const nextResults = { ...state.results };
     let filled = 0;
@@ -763,6 +822,89 @@ export default function App() {
     showToast('Bracket order reset.');
   };
 
+  const handlePlaceTier2Seed = (from: Tier2SlotKey, to: Tier2SlotKey) => {
+    if (isLocked || from === to) return;
+    const fromMatch = from.split('.')[0] as 'T2SF1' | 'T2SF2';
+    const toMatch = to.split('.')[0] as 'T2SF1' | 'T2SF2';
+    if (computed.tier2.info[fromMatch]?.res || computed.tier2.info[toMatch]?.res) {
+      showToast('Clear that Tier-2 semi-final’s score before changing its teams.');
+      return;
+    }
+    const nextSeeds = swapTier2SeedSlots(computed.tier2.seeds, from, to);
+    setState((prev) => ({
+      ...prev,
+      stageSchedule: {
+        ...prev.stageSchedule,
+        SF: {
+          ...prev.stageSchedule.SF,
+          tier2Seeds: nextSeeds,
+        },
+      },
+    }));
+  };
+
+  const handleShuffleTier2Draw = () => {
+    if (isLocked) return;
+    if (computed.tier2.info.T2SF1.res || computed.tier2.info.T2SF2.res) {
+      showToast('Clear the Tier-2 semi-final scores before redrawing.');
+      return;
+    }
+    const nextSeeds = shuffleTier2Seeds();
+    setState((prev) => ({
+      ...prev,
+      stageSchedule: {
+        ...prev.stageSchedule,
+        SF: {
+          ...prev.stageSchedule.SF,
+          tier2Seeds: nextSeeds,
+        },
+      },
+    }));
+    showToast('Tier-2 semi-finals redrawn.');
+  };
+
+  const handleResetTier2Draw = () => {
+    if (isLocked) return;
+    if (computed.tier2.info.T2SF1.res || computed.tier2.info.T2SF2.res) {
+      showToast('Clear the Tier-2 semi-final scores before resetting the draw.');
+      return;
+    }
+    const defaultSeeds = createDefaultTier2Seeds();
+    setState((prev) => ({
+      ...prev,
+      stageSchedule: {
+        ...prev.stageSchedule,
+        SF: {
+          ...prev.stageSchedule.SF,
+          tier2Seeds: defaultSeeds,
+        },
+      },
+    }));
+    showToast('Tier-2 bracket order reset.');
+  };
+
+  const handleUpdateTier2Schedule = (
+    stageKey: 'SF' | 'F',
+    nextSchedule: Tier2StageSchedule
+  ) => {
+    if (isLocked) return;
+    setState((prev) => ({
+      ...prev,
+      stageSchedule: {
+        ...prev.stageSchedule,
+        [stageKey]: {
+          ...prev.stageSchedule[stageKey],
+          tier2Schedule: nextSchedule,
+        },
+      },
+    }));
+    showToast(
+      stageKey === 'SF'
+        ? 'Updated Tier-2 Semi-finals schedule.'
+        : 'Updated Tier-2 Final & 3rd/4th schedule.'
+    );
+  };
+
   const handleSaveScore = (matchId: string, sets: PairScore[]) => {
     if (isLocked) return;
     const matchInfo = computed.info[matchId];
@@ -789,7 +931,11 @@ export default function App() {
     showToast('Score cleared.');
   };
 
-  const activeDialogMatch = dialogMatchId ? computed.sched.byId[dialogMatchId] : null;
+  const activeDialogMatch = dialogMatchId
+    ? computed.sched.byId[dialogMatchId] ??
+      computed.tier2.byId[dialogMatchId as Tier2MatchId] ??
+      null
+    : null;
   const activeDialogInfo = dialogMatchId ? computed.info[dialogMatchId] : null;
 
   return (
@@ -881,6 +1027,22 @@ export default function App() {
             />
           )}
 
+          {tab === 'bracket-tier2' && (
+            <Tier2BracketView
+              computed={computed}
+              settings={state.settings}
+              stageSchedule={state.stageSchedule}
+              isLocked={isLocked}
+              onPlaceTier2Seed={handlePlaceTier2Seed}
+              onShuffleTier2Draw={handleShuffleTier2Draw}
+              onResetTier2Draw={handleResetTier2Draw}
+              onFillTier2Stage={handleFillTier2Stage}
+              onUpdateTier2Schedule={handleUpdateTier2Schedule}
+              onOpenScore={handleOpenScore}
+              onToast={showToast}
+            />
+          )}
+
           {tab === 'teams' && (
             <TeamsView
               teams={state.teams}
@@ -915,9 +1077,9 @@ export default function App() {
       <nav
         role="tablist"
         aria-label="Tournament sections"
-        className="md:hidden fixed bottom-4 left-4 right-4 z-40 ios-dock rounded-full p-1.5 grid grid-cols-5 gap-1"
+        className="md:hidden fixed bottom-4 left-3 right-3 z-40 ios-dock rounded-full p-1.5 grid grid-cols-6 gap-0.5"
       >
-        {TAB_ITEMS.map(({ id, label, Icon }) => {
+        {TAB_ITEMS.map(({ id, label, mobileLabel, Icon }) => {
           const active = tab === id;
           return (
             <button
@@ -938,9 +1100,9 @@ export default function App() {
                   aria-hidden="true"
                 />
               )}
-              <Icon className="relative z-10 w-[19px] h-[19px]" aria-hidden="true" />
-              <span className="relative z-10 text-[10.5px] font-semibold leading-none mt-1">
-                {label}
+              <Icon className="relative z-10 w-[18px] h-[18px]" aria-hidden="true" />
+              <span className="relative z-10 text-[10px] font-semibold leading-none mt-1 truncate max-w-full px-0.5">
+                {mobileLabel ?? label}
               </span>
             </button>
           );
@@ -952,12 +1114,20 @@ export default function App() {
         activeDialogInfo &&
         activeDialogInfo.a &&
         activeDialogInfo.b && (() => {
-          const slotMeta = resolveSlotSchedule(
-            computed.sched,
-            state.settings,
-            state.stageSchedule,
-            activeDialogMatch.slot
-          );
+          const isTier2Match = activeDialogMatch.id.startsWith('T2');
+          const slotMeta = isTier2Match
+            ? resolveTier2StageMeta(
+                computed.sched,
+                state.settings,
+                state.stageSchedule,
+                activeDialogMatch.stage === 'SF' ? 'SF' : 'F'
+              )
+            : resolveSlotSchedule(
+                computed.sched,
+                state.settings,
+                state.stageSchedule,
+                activeDialogMatch.slot
+              );
           const timeLabel = [slotMeta.dateLabel, slotMeta.time, slotMeta.venue]
             .filter(Boolean)
             .join(' · ');

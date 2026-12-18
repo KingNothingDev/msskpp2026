@@ -1,6 +1,12 @@
 export type GroupLetter = 'A' | 'B' | 'C' | 'D';
 
-export type TabId = 'schedule' | 'standings' | 'bracket' | 'teams' | 'setup';
+export type TabId =
+  | 'schedule'
+  | 'standings'
+  | 'bracket'
+  | 'bracket-tier2'
+  | 'teams'
+  | 'setup';
 
 export type StageId = 'G' | 'QF' | 'SF' | 'F' | 'done';
 
@@ -24,6 +30,15 @@ export type BracketSlotKey = QFSlotKey | SlotKey;
 
 export type QFSeedCode = 'A1' | 'A2' | 'B1' | 'B2' | 'C1' | 'C2' | 'D1' | 'D2';
 
+export type Tier2SeedCode = 'A3' | 'B3' | 'C3' | 'D3';
+export type Tier2SlotKey = 'T2SF1.0' | 'T2SF1.1' | 'T2SF2.0' | 'T2SF2.1';
+export type Tier2MatchId = 'T2SF1' | 'T2SF2' | 'T2F' | 'T23P';
+
+export interface Tier2SeedDraw {
+  T2SF1: [Tier2SeedCode, Tier2SeedCode];
+  T2SF2: [Tier2SeedCode, Tier2SeedCode];
+}
+
 export interface QuarterFinalSeedDraw {
   QF1: [QFSeedCode, QFSeedCode];
   QF2: [QFSeedCode, QFSeedCode];
@@ -44,12 +59,21 @@ export interface ScheduleSettings {
   len: number;
 }
 
+export interface Tier2StageSchedule {
+  date: string;
+  time: string;
+  venue: string;
+  courts: number[];
+}
+
 export interface StageScheduleConfig {
   date: string;
   time: string;
   venue: string;
   courts: number[];
   matchCourts?: Record<string, number[]>;
+  tier2Seeds?: Tier2SeedDraw;
+  tier2Schedule?: Tier2StageSchedule;
 }
 
 export type StageScheduleMap = Record<SetupStageKey, StageScheduleConfig>;
@@ -141,8 +165,8 @@ export interface MatchInfo {
   res: MatchEval | null;
   la?: string;
   lb?: string;
-  seedA?: QFSeedCode;
-  seedB?: QFSeedCode;
+  seedA?: QFSeedCode | Tier2SeedCode;
+  seedB?: QFSeedCode | Tier2SeedCode;
 }
 
 export interface StageCounts {
@@ -160,6 +184,15 @@ export interface Podium {
   fourth: string | null;
 }
 
+export interface Tier2Computed {
+  seeds: Tier2SeedDraw;
+  qualifiers: string[];
+  matches: ScheduledMatch[];
+  byId: Record<Tier2MatchId, ScheduledMatch>;
+  info: Record<Tier2MatchId, MatchInfo>;
+  podium: Podium;
+}
+
 export interface ComputedTournament {
   teamMap: Record<string, string>;
   sched: ScheduleData;
@@ -171,6 +204,7 @@ export interface ComputedTournament {
   stage: StageId;
   gIds: string[];
   podium: Podium;
+  tier2: Tier2Computed;
   syncedQfDraw: QuarterFinalDraw;
   syncedDraw: SemiFinalDraw;
   drawChanged: boolean;
