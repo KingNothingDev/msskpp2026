@@ -69,7 +69,7 @@ import {
 
 type ArmedKey = 'reset' | 'deal' | 'rand' | null;
 
-const DISABLED_TABS: TabId[] = ['bracket', 'bracket-tier2'];
+const DISABLED_TABS: TabId[] = [];
 
 function getTabFromHash(): TabId {
   const hash = window.location.hash.replace('#', '') as TabId;
@@ -96,13 +96,12 @@ const TAB_ITEMS: {
 }[] = [
   { id: 'schedule', label: 'Schedule', Icon: Calendar },
   { id: 'standings', label: 'Standings', Icon: Trophy },
-  { id: 'bracket', label: 'Bracket', Icon: GitBranch, disabled: true },
+  { id: 'bracket', label: 'Bracket', Icon: GitBranch },
   {
     id: 'bracket-tier2',
     label: 'Bracket (Tier-2)',
     mobileLabel: 'Tier-2',
     Icon: GitBranch,
-    disabled: true,
   },
   { id: 'teams', label: 'Teams', Icon: Users },
   { id: 'setup', label: 'Setup', Icon: SlidersHorizontal },
