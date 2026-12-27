@@ -77,9 +77,10 @@ export function Header({
             <>
               <button
                 type="button"
+                disabled
                 onClick={onFillStage}
-                title="Generate 5 doubles pair 8-game pro set scores for unplayed matches in this stage"
-                className="ios-pill-btn inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 text-[13.5px] font-semibold rounded-full text-[var(--fg)] whitespace-nowrap shrink-0"
+                title="Disabled"
+                className="ios-pill-btn inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 text-[13.5px] font-semibold rounded-full text-[var(--fg)] whitespace-nowrap shrink-0 opacity-50 cursor-not-allowed pointer-events-none"
               >
                 <Sparkles className="w-3.5 h-3.5 text-[var(--court)] shrink-0" aria-hidden="true" />
                 <span>Fill sample scores</span>
@@ -87,8 +88,10 @@ export function Header({
 
               <button
                 type="button"
+                disabled
                 onClick={onResetScores}
-                className={`ios-pill-btn inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 text-[13.5px] font-semibold rounded-full whitespace-nowrap shrink-0 ${
+                title="Disabled"
+                className={`ios-pill-btn inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 text-[13.5px] font-semibold rounded-full whitespace-nowrap shrink-0 opacity-50 cursor-not-allowed pointer-events-none ${
                   armedReset ? 'text-[var(--warn)] !border-[var(--warn)]' : 'text-[var(--fg)]'
                 }`}
               >

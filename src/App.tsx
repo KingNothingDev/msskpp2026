@@ -69,9 +69,11 @@ import {
 
 type ArmedKey = 'reset' | 'deal' | 'rand' | null;
 
+const DISABLED_TABS: TabId[] = ['bracket', 'bracket-tier2'];
+
 function getTabFromHash(): TabId {
   const hash = window.location.hash.replace('#', '') as TabId;
-  return TABS.includes(hash) ? hash : 'schedule';
+  return TABS.includes(hash) && !DISABLED_TABS.includes(hash) ? hash : 'schedule';
 }
 
 function getInitialDark(): boolean {
@@ -85,11 +87,23 @@ function getInitialDark(): boolean {
   return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
 }
 
-const TAB_ITEMS: { id: TabId; label: string; mobileLabel?: string; Icon: typeof Calendar }[] = [
+const TAB_ITEMS: {
+  id: TabId;
+  label: string;
+  mobileLabel?: string;
+  Icon: typeof Calendar;
+  disabled?: boolean;
+}[] = [
   { id: 'schedule', label: 'Schedule', Icon: Calendar },
   { id: 'standings', label: 'Standings', Icon: Trophy },
-  { id: 'bracket', label: 'Bracket', Icon: GitBranch },
-  { id: 'bracket-tier2', label: 'Bracket (Tier-2)', mobileLabel: 'Tier-2', Icon: GitBranch },
+  { id: 'bracket', label: 'Bracket', Icon: GitBranch, disabled: true },
+  {
+    id: 'bracket-tier2',
+    label: 'Bracket (Tier-2)',
+    mobileLabel: 'Tier-2',
+    Icon: GitBranch,
+    disabled: true,
+  },
   { id: 'teams', label: 'Teams', Icon: Users },
   { id: 'setup', label: 'Setup', Icon: SlidersHorizontal },
 ];
@@ -300,6 +314,7 @@ export default function App() {
   };
 
   const handleSelectTab = (nextTab: TabId) => {
+    if (DISABLED_TABS.includes(nextTab)) return;
     window.location.hash = nextTab;
     setTab(nextTab);
     setSelectedSlot(null);
@@ -963,17 +978,23 @@ export default function App() {
             aria-label="Tournament sections"
             className="pointer-events-auto inline-flex items-center gap-1 p-1.5 rounded-full bg-gradient-to-br from-[#7B1A30] via-[#5E1123] to-[#430A18] dark:from-[#6B1529] dark:via-[#4F0D1D] dark:to-[#380713] backdrop-blur-2xl border border-white/22 dark:border-white/16 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_14px_34px_-8px_rgba(94,17,35,0.45)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_18px_40px_-8px_rgba(0,0,0,0.65)]"
           >
-            {TAB_ITEMS.map(({ id, label, Icon }) => {
-              const active = tab === id;
+            {TAB_ITEMS.map(({ id, label, Icon, disabled }) => {
+              const active = !disabled && tab === id;
               return (
                 <button
                   key={id}
                   type="button"
                   role="tab"
+                  disabled={disabled}
                   aria-selected={active}
-                  onClick={() => handleSelectTab(id)}
+                  title={disabled ? 'Disabled' : undefined}
+                  onClick={() => !disabled && handleSelectTab(id)}
                   className={`relative inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-[14px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                    active ? 'text-[#5E1123]' : 'text-white/80 hover:text-white'
+                    disabled
+                      ? 'text-white/40 opacity-50 cursor-not-allowed pointer-events-none'
+                      : active
+                        ? 'text-[#5E1123]'
+                        : 'text-white/80 hover:text-white'
                   }`}
                 >
                   {active && (
@@ -1079,17 +1100,23 @@ export default function App() {
         aria-label="Tournament sections"
         className="md:hidden fixed bottom-4 left-3 right-3 z-40 ios-dock rounded-full p-1.5 grid grid-cols-6 gap-0.5"
       >
-        {TAB_ITEMS.map(({ id, label, mobileLabel, Icon }) => {
-          const active = tab === id;
+        {TAB_ITEMS.map(({ id, label, mobileLabel, Icon, disabled }) => {
+          const active = !disabled && tab === id;
           return (
             <button
               key={id}
               type="button"
               role="tab"
+              disabled={disabled}
               aria-selected={active}
-              onClick={() => handleSelectTab(id)}
-              className={`relative flex flex-col items-center justify-center min-h-[48px] rounded-full transition-colors active:scale-95 ${
-                active ? 'text-[var(--court)]' : 'text-[var(--muted)]'
+              title={disabled ? 'Disabled' : undefined}
+              onClick={() => !disabled && handleSelectTab(id)}
+              className={`relative flex flex-col items-center justify-center min-h-[48px] rounded-full transition-colors ${
+                disabled
+                  ? 'text-[var(--muted)] opacity-40 cursor-not-allowed pointer-events-none'
+                  : active
+                    ? 'text-[var(--court)] active:scale-95'
+                    : 'text-[var(--muted)] active:scale-95'
               }`}
             >
               {active && (
